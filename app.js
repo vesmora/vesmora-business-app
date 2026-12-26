@@ -6,12 +6,12 @@ const MODULES = [
   ["exports","Export business","🚢"],["employees","Employees","🔐"],["reports","Reports","📊"]
 ];
 const $ = id => document.getElementById(id);
-let supabase=null, user=null, companyId=null, selected="sales", records=[];
+let supabaseClientClient=null, user=null, companyId=null, selected="sales", records=[];
 const money = n => new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(n)||0);
-const configured = () => window.VESMORA_CONFIG && !window.VESMORA_CONFIG.SUPABASE_URL.startsWith("PASTE_") && !window.VESMORA_CONFIG.SUPABASE_ANON_KEY.startsWith("PASTE_");
+const configured = () => window.VESMORA_CONFIG && !window.VESMORA_CONFIG.supabaseClientClient_URL.startsWith("PASTE_") && !window.VESMORA_CONFIG.supabaseClientClient_ANON_KEY.startsWith("PASTE_");
 function showSetup(){
   $("setupNotice").classList.remove("hidden");
-  $("setupNotice").innerHTML='<b>Setup required:</b> Create a free Supabase project, run <code>supabase_schema.sql</code> in its SQL Editor, then paste the Project URL and anon key into <code>config.js</code>. See README.';
+  $("setupNotice").innerHTML='<b>Setup required:</b> Create a free supabaseClientClient project, run <code>supabaseClientClient_schema.sql</code> in its SQL Editor, then paste the Project URL and anon key into <code>config.js</code>. See README.';
 }
 function setAuthMessage(t){$("authMsg").textContent=t;}
 function moduleButton([id,name,ico]){
@@ -25,7 +25,7 @@ async function authState(session){
  if(user){$("userEmail").textContent=user.email||""; await loadCompany(); }
 }
 async function loadCompany(){
- const {data,error}=await supabase.from("company_members").select("company_id,role,companies(name)").eq("user_id",user.id).limit(1).maybeSingle();
+ const {data,error}=await supabaseClientClient.from("company_members").select("company_id,role,companies(name)").eq("user_id",user.id).limit(1).maybeSingle();
  if(error){console.error(error);return;}
  if(!data){$("companyTitle").textContent="No business workspace";$("records").innerHTML='<p class="muted">Your account is not yet linked to a business. The first account can create the business using the SQL setup instructions in README.</p>';return;}
  companyId=data.company_id;$("companyTitle").textContent=data.companies?.name||"VESMORA";await loadRecords();
@@ -33,7 +33,7 @@ async function loadCompany(){
 async function loadRecords(){
  if(!companyId)return;
  $("moduleTitle").textContent=(MODULES.find(m=>m[0]===selected)||[])[1]||selected;
- const {data,error}=await supabase.from("business_records").select("*").eq("company_id",companyId).eq("module",selected).order("record_date",{ascending:false}).limit(100);
+ const {data,error}=await supabaseClientClient.from("business_records").select("*").eq("company_id",companyId).eq("module",selected).order("record_date",{ascending:false}).limit(100);
  if(error){$("records").textContent=error.message;return;}
  records=data||[];renderRecords();updateStats();
 }
@@ -51,7 +51,7 @@ function renderRecords(){
  }));
 }
 async function updateStats(){
- const {data,error}=await supabase.from("business_records").select("module,payload").eq("company_id",companyId);
+ const {data,error}=await supabaseClientClient.from("business_records").select("module,payload").eq("company_id",companyId);
  if(error)return;const rows=data||[];
  const sales=rows.filter(x=>x.module==="sales"), expenses=rows.filter(x=>x.module==="expenses");
  const st=sales.reduce((a,x)=>a+Number(x.payload?.amount||0),0), ex=expenses.reduce((a,x)=>a+Number(x.payload?.amount||0),0);
@@ -63,20 +63,20 @@ async function saveRecord(){
  if(!companyId){$("formMsg").textContent="Business workspace is not configured yet.";return;}
  const payload={name:$("recordName").value.trim(),quantity:Number($("recordQty").value||0),amount:Number($("recordAmount").value||0),notes:$("recordNotes").value.trim()};
  if(!payload.name){$("formMsg").textContent="Enter a record title.";return;}
- const {error}=await supabase.from("business_records").insert({company_id:companyId,module:selected,record_date:$("recordDate").value||new Date().toISOString().slice(0,10),payload,created_by:user.id});
+ const {error}=await supabaseClientClient.from("business_records").insert({company_id:companyId,module:selected,record_date:$("recordDate").value||new Date().toISOString().slice(0,10),payload,created_by:user.id});
  if(error){$("formMsg").textContent=error.message;return;}closeForm();await loadRecords();
 }
-async function deleteRecord(id){if(!confirm("Delete this record?"))return;const {error}=await supabase.from("business_records").delete().eq("id",id);if(error)alert(error.message);else await loadRecords();}
+async function deleteRecord(id){if(!confirm("Delete this record?"))return;const {error}=await supabaseClientClient.from("business_records").delete().eq("id",id);if(error)alert(error.message);else await loadRecords();}
 async function init(){
  if(!configured()){showSetup();return;}
- if(!window.supabase){showSetup();$("setupNotice").textContent="Could not load Supabase client. Check internet connection.";return;}
- supabase=window.supabase.createClient(VESMORA_CONFIG.SUPABASE_URL,VESMORA_CONFIG.SUPABASE_ANON_KEY);
- $("signin").onclick=async()=>{const {error}=await supabase.auth.signInWithPassword({email:$("email").value,password:$("password").value});setAuthMessage(error?.message||"Signed in.");};
- $("signup").onclick=async()=>{const {data,error}=await supabase.auth.signUp({email:$("email").value,password:$("password").value});setAuthMessage(error?.message||(data.session?"Account created.":"Check your email to confirm your account."));};
- $("logout").onclick=async()=>{await supabase.auth.signOut();companyId=null;};
+ if(!window.supabaseClientClient){showSetup();$("setupNotice").textContent="Could not load supabaseClientClient client. Check internet connection.";return;}
+ supabaseClientClient=window.supabaseClientClient.createClient(VESMORA_CONFIG.supabaseClientClient_URL,VESMORA_CONFIG.supabaseClientClient_ANON_KEY);
+ $("signin").onclick=async()=>{const {error}=await supabaseClientClient.auth.signInWithPassword({email:$("email").value,password:$("password").value});setAuthMessage(error?.message||"Signed in.");};
+ $("signup").onclick=async()=>{const {data,error}=await supabaseClientClient.auth.signUp({email:$("email").value,password:$("password").value});setAuthMessage(error?.message||(data.session?"Account created.":"Check your email to confirm your account."));};
+ $("logout").onclick=async()=>{await supabaseClientClient.auth.signOut();companyId=null;};
  $("addRecord").onclick=openForm;$("cancelRecord").onclick=closeForm;$("saveRecord").onclick=saveRecord;$("refresh").onclick=loadRecords;
- renderModules();const {data}=await supabase.auth.getSession();await authState(data.session);
- supabase.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>authState(session),0);});
+ renderModules();const {data}=await supabaseClientClient.auth.getSession();await authState(data.session);
+ supabaseClientClient.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>authState(session),0);});
 }
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
 init();
