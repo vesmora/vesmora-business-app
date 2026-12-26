@@ -1,13 +1,34 @@
 
 /* VESMORA BUSINESS MANAGEMENT APP */
 
-// Supabase configuration
+// ==========================================
+// 1. SUPABASE CONFIGURATION
+// ==========================================
+
 window.VESMORA_CONFIG = {
   SUPABASE_URL: "https://lkyuhgszrfndyqukcowh.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_8kvP0FeHeYRzyJQboUn5-g_R5lw4z3S"
 };
 
-// Business modules
+// ==========================================
+// 2. AUTHORIZED ACCOUNTS
+// ==========================================
+
+const ALLOWED_EMAILS = [
+  "harryyy0509@gmail.com",
+  "vsmglobal5@gmail.com"
+];
+
+function isAllowedEmail(email) {
+  return ALLOWED_EMAILS.includes(
+    (email || "").trim().toLowerCase()
+  );
+}
+
+// ==========================================
+// 3. BUSINESS MODULES
+// ==========================================
+
 const MODULES = [
   ["dashboard", "Dashboard", "▦"],
   ["goats", "Goat farming", "🐐"],
@@ -25,6 +46,10 @@ const MODULES = [
   ["employees", "Employees", "🔐"],
   ["reports", "Reports", "📊"]
 ];
+
+// ==========================================
+// 4. APPLICATION STATE
+// ==========================================
 
 const $ = id => document.getElementById(id);
 
@@ -47,19 +72,62 @@ const configured = () =>
     window.VESMORA_CONFIG?.SUPABASE_ANON_KEY
   );
 
-function showSetup() {
-  $("setupNotice").classList.remove("hidden");
-  $("setupNotice").innerHTML =
-    '<b>Setup required:</b> Check your Supabase configuration, database schema and JavaScript CDN connection. See README.';
-}
+// ==========================================
+// 5. MESSAGES
+// ==========================================
 
 function setAuthMessage(message) {
   $("authMsg").textContent = message;
 }
 
+function showSetup() {
+  $("setupNotice").classList.remove("hidden");
+  $("setupNotice").innerHTML =
+    "<b>Setup required:</b> Check Supabase configuration, database schema and JavaScript CDN connection.";
+}
+
+// ==========================================
+// 6. LOGIN SCREEN
+// ==========================================
+
+function setupLoginScreen() {
+  const codeInput = $("password");
+
+  if (codeInput) {
+    codeInput.type = "password";
+    codeInput.placeholder = "Enter your 6-digit access code";
+    codeInput.maxLength = 6;
+    codeInput.inputMode = "numeric";
+    codeInput.autocomplete = "off";
+
+    codeInput.addEventListener("input", () => {
+      codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+    });
+
+    const label = document.querySelector('label[for="password"]');
+
+    if (label) {
+      label.textContent = "6-digit access code";
+    }
+  }
+
+  // No public registration.
+  if ($("signup")) {
+    $("signup").classList.add("hidden");
+    $("signup").disabled = true;
+  }
+}
+
+// ==========================================
+// 7. MODULE DISPLAY
+// ==========================================
+
 function moduleButton([id, name, ico]) {
   const b = document.createElement("button");
-  b.className = "module" + (selected === id ? " active" : "");
+
+  b.className =
+    "module" + (selected === id ? " active" : "");
+
   b.innerHTML = `<span>${ico}</span><b>${name}</b>`;
 
   b.onclick = () => {
@@ -84,8 +152,29 @@ function renderModules() {
     MODULES.find(m => m[0] === selected)?.[1] || selected;
 }
 
+// ==========================================
+// 8. AUTHENTICATION STATE
+// ==========================================
+
 async function authState(session) {
-  user = session?.user || null;
+  const incomingUser = session?.user || null;
+
+  if (incomingUser && !isAllowedEmail(incomingUser.email)) {
+    user = null;
+    companyId = null;
+    records = [];
+
+    $("auth").classList.remove("hidden");
+    $("workspace").classList.add("hidden");
+    $("logout").classList.add("hidden");
+
+    setAuthMessage("Access denied. This account is not authorized.");
+
+    await supabaseClient.auth.signOut();
+    return;
+  }
+
+  user = incomingUser;
 
   $("auth").classList.toggle("hidden", !!user);
   $("workspace").classList.toggle("hidden", !user);
@@ -99,6 +188,10 @@ async function authState(session) {
     records = [];
   }
 }
+
+// ==========================================
+// 9. LOAD BUSINESS WORKSPACE
+// ==========================================
 
 async function loadCompany() {
   const { data, error } = await supabaseClient
@@ -116,18 +209,26 @@ async function loadCompany() {
 
   if (!data) {
     companyId = null;
+
     $("companyTitle").textContent = "No business workspace";
+
     $("records").innerHTML =
-      '<p class="muted">Your account is not yet linked to a business. Create your first business workspace using the database setup instructions.</p>';
+      '<p class="muted">Your account is not yet linked to a business workspace.</p>';
+
     return;
   }
 
   companyId = data.company_id;
+
   $("companyTitle").textContent =
     data.companies?.name || "VESMORA";
 
   await loadRecords();
 }
+
+// ==========================================
+// 10. LOAD RECORDS
+// ==========================================
 
 async function loadRecords() {
   if (!companyId) return;
@@ -149,14 +250,20 @@ async function loadRecords() {
   }
 
   records = data || [];
+
   renderRecords();
   await updateStats();
 }
+
+// ==========================================
+// 11. DISPLAY RECORDS
+// ==========================================
 
 function renderRecords() {
   if (!records.length) {
     $("records").innerHTML =
       '<p class="muted">No records yet. Select "Add record" to enter your first record.</p>';
+
     return;
   }
 
@@ -196,6 +303,10 @@ function renderRecords() {
   );
 }
 
+// ==========================================
+// 12. DASHBOARD STATISTICS
+// ==========================================
+
 async function updateStats() {
   const { data, error } = await supabaseClient
     .from("business_records")
@@ -226,23 +337,44 @@ async function updateStats() {
   $("netTotal").textContent = money(st - ex);
 }
 
+// ==========================================
+// 13. RECORD FORM
+// ==========================================
+
 function openForm() {
   $("recordForm").classList.remove("hidden");
+
   $("recordDate").value =
     new Date().toISOString().slice(0, 10);
+
   $("recordName").focus();
 }
 
 function closeForm() {
   $("recordForm").classList.add("hidden");
 
-  ["recordName", "recordQty", "recordAmount", "recordNotes"]
-    .forEach(id => $(id).value = "");
+  [
+    "recordName",
+    "recordQty",
+    "recordAmount",
+    "recordNotes"
+  ].forEach(id => {
+    $(id).value = "";
+  });
 
   $("formMsg").textContent = "";
 }
 
+// ==========================================
+// 14. SAVE RECORD
+// ==========================================
+
 async function saveRecord() {
+  if (!user || !isAllowedEmail(user.email)) {
+    $("formMsg").textContent = "Access denied.";
+    return;
+  }
+
   if (!companyId) {
     $("formMsg").textContent =
       "Business workspace is not configured yet.";
@@ -282,7 +414,16 @@ async function saveRecord() {
   await loadRecords();
 }
 
+// ==========================================
+// 15. DELETE RECORD
+// ==========================================
+
 async function deleteRecord(id) {
+  if (!user || !isAllowedEmail(user.email)) {
+    alert("Access denied.");
+    return;
+  }
+
   if (!confirm("Delete this record?")) return;
 
   const { error } = await supabaseClient
@@ -298,6 +439,88 @@ async function deleteRecord(id) {
   }
 }
 
+// ==========================================
+// 16. CUSTOM SIX-DIGIT CODE LOGIN
+// ==========================================
+
+async function loginWithCode() {
+  const email = $("email").value.trim().toLowerCase();
+  const code = $("password").value.trim();
+
+  if (!isAllowedEmail(email)) {
+    setAuthMessage("This email address is not authorized.");
+    return;
+  }
+
+  if (!/^\d{6}$/.test(code)) {
+    setAuthMessage("Enter your complete 6-digit access code.");
+    return;
+  }
+
+  $("signin").disabled = true;
+  setAuthMessage("Verifying your access code...");
+
+  try {
+    // Verify access code using the secure Edge Function.
+    const { data, error } = await supabaseClient.functions.invoke(
+      "vesmora-login",
+      {
+        body: {
+          email,
+          code
+        }
+      }
+    );
+
+    if (error) {
+      let message = error.message;
+
+      try {
+        const response = await error.context.json();
+        message = response.error || message;
+      } catch (_) {}
+
+      setAuthMessage(message);
+      return;
+    }
+
+    if (!data?.success || !data?.token_hash) {
+      setAuthMessage(data?.error || "Login verification failed.");
+      return;
+    }
+
+    // Exchange the one-time token for a Supabase session.
+    const { data: sessionData, error: sessionError } =
+      await supabaseClient.auth.verifyOtp({
+        token_hash: data.token_hash,
+        type: "magiclink"
+      });
+
+    if (sessionError) {
+      setAuthMessage(sessionError.message);
+      return;
+    }
+
+    if (!isAllowedEmail(sessionData.user?.email)) {
+      await supabaseClient.auth.signOut();
+      setAuthMessage("Unauthorized account.");
+      return;
+    }
+
+    setAuthMessage("Login successful.");
+
+  } catch (error) {
+    console.error(error);
+    setAuthMessage("Unable to connect. Please try again.");
+  } finally {
+    $("signin").disabled = false;
+  }
+}
+
+// ==========================================
+// 17. INITIALIZE APPLICATION
+// ==========================================
+
 async function init() {
   if (!configured()) {
     showSetup();
@@ -306,40 +529,28 @@ async function init() {
 
   if (!window.supabase?.createClient) {
     showSetup();
+
     $("setupNotice").textContent =
       "Could not load Supabase client. Check your internet connection and script tags.";
+
     return;
   }
 
   supabaseClient = window.supabase.createClient(
-    VESMORA_CONFIG.SUPABASE_URL,
-    VESMORA_CONFIG.SUPABASE_ANON_KEY
+    window.VESMORA_CONFIG.SUPABASE_URL,
+    window.VESMORA_CONFIG.SUPABASE_ANON_KEY
   );
 
-  $("signin").onclick = async () => {
-    const { error } = await supabaseClient.auth
-      .signInWithPassword({
-        email: $("email").value.trim(),
-        password: $("password").value
-      });
+  setupLoginScreen();
 
-    setAuthMessage(error?.message || "Signed in.");
-  };
+  $("signin").onclick = loginWithCode;
 
-  $("signup").onclick = async () => {
-    const { data, error } = await supabaseClient.auth
-      .signUp({
-        email: $("email").value.trim(),
-        password: $("password").value
-      });
-
-    setAuthMessage(
-      error?.message ||
-      (data.session
-        ? "Account created."
-        : "Check your email to confirm your account.")
-    );
-  };
+  // Public registration disabled.
+  if ($("signup")) {
+    $("signup").classList.add("hidden");
+    $("signup").disabled = true;
+    $("signup").onclick = null;
+  }
 
   $("logout").onclick = async () => {
     const { error } = await supabaseClient.auth.signOut();
@@ -368,10 +579,16 @@ async function init() {
 
   supabaseClient.auth.onAuthStateChange(
     (_event, session) => {
-      setTimeout(() => authState(session), 0);
+      setTimeout(() => {
+        authState(session);
+      }, 0);
     }
   );
 }
+
+// ==========================================
+// 18. SERVICE WORKER
+// ==========================================
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -380,5 +597,9 @@ if ("serviceWorker" in navigator) {
       .catch(error => console.error(error));
   });
 }
+
+// ==========================================
+// 19. START APPLICATION
+// ==========================================
 
 init();
