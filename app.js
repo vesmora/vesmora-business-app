@@ -44,7 +44,8 @@ const MODULES = [
   ["suppliers", "Suppliers", "🚚"],
   ["exports", "Export business", "🚢"],
   ["employees", "Employees", "🔐"],
-  ["reports", "Reports", "📊"]
+  ["reports", "Reports", "📊"],
+  ["billing", "Billing & invoices", "🧾"]
 ];
 
 // ==========================================
@@ -133,7 +134,12 @@ function moduleButton([id, name, ico]) {
   b.onclick = () => {
     selected = id;
     renderModules();
-    loadRecords();
+    if (id === "billing") {
+      showBilling();
+    } else {
+      hideBilling();
+      loadRecords();
+    }
   };
 
   return b;
@@ -603,3 +609,86 @@ if ("serviceWorker" in navigator) {
 // ==========================================
 
 init();
+
+// ==========================================
+// 20. BILLING & INVOICES (integrated module)
+// ==========================================
+let billingCustomers = [];
+let billingInvoices = [];
+let billingSettings = null;
+let billingTab = "overview";
+
+function billingStyles() {
+  if ($("billingStyles")) return;
+  const st = document.createElement("style"); st.id = "billingStyles";
+  st.textContent = `
+  #billingPanel{margin-top:18px;color:var(--text,#183c30)} #billingPanel .bill-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+  #billingPanel button,#billingPanel input,#billingPanel select,#billingPanel textarea{font:inherit}
+  #billingPanel .bill-tabs button,#billingPanel .bill-action{border:1px solid #cbd5ce;border-radius:9px;padding:9px 13px;background:#f6f5ef;color:#183c30;cursor:pointer}
+  #billingPanel .bill-tabs button.active,#billingPanel .bill-primary{background:#245b45;color:white;border-color:#245b45}
+  #billingPanel .bill-card{background:#fff;border:1px solid #dce4dc;border-radius:12px;padding:14px;margin:10px 0}
+  #billingPanel .bill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+  #billingPanel label{display:block;font-size:13px;margin:8px 0 4px} #billingPanel input,#billingPanel select,#billingPanel textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5ce;border-radius:8px;background:white;color:#183c30}
+  #billingPanel table{width:100%;border-collapse:collapse;margin:10px 0} #billingPanel th,#billingPanel td{padding:8px;border-bottom:1px solid #e2e8e2;text-align:left;font-size:13px}
+  #billingPanel .muted{color:#66756c} #billingPanel .bill-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap} #billingPanel .bill-row>*{flex:1}
+  `; document.head.append(st);
+}
+function billingHost() {
+  let panel = $("billingPanel");
+  if (!panel) { panel=document.createElement("section"); panel.id="billingPanel"; panel.className="hidden"; $("workspace").append(panel); }
+  return panel;
+}
+function hideBilling(){ const p=$("billingPanel"); if(p)p.classList.add("hidden"); ["recordForm","records","addRecord","refresh"].forEach(id=>{const e=$(id);if(e)e.classList.remove("hidden")}); }
+async function showBilling(){
+  if(!companyId){alert("Business workspace is not configured.");return;}
+  billingStyles(); const p=billingHost(); p.classList.remove("hidden");
+  ["recordForm","records","addRecord","refresh"].forEach(id=>{const e=$(id);if(e)e.classList.add("hidden")});
+  await loadBillingData(); renderBilling();
+}
+async function loadBillingData(){
+  const [c,i,s] = await Promise.all([
+    supabaseClient.from("billing_customers").select("*").eq("company_id",companyId).order("name"),
+    supabaseClient.from("billing_invoices").select("*").eq("company_id",companyId).order("invoice_date",{ascending:false}).limit(100),
+    supabaseClient.from("billing_settings").select("*").eq("company_id",companyId).maybeSingle()
+  ]);
+  if(c.error||i.error||s.error){alert("Billing data error: "+(c.error||i.error||s.error).message);return;}
+  billingCustomers=c.data||[]; billingInvoices=i.data||[]; billingSettings=s.data||null;
+}
+function billEsc(v){return String(v??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));}
+function renderBilling(){
+ const p=billingHost(); const total=billingInvoices.reduce((a,x)=>a+Number(x.grand_total||0),0);
+ p.innerHTML=`<h2>Billing & invoices</h2><p class="muted">Create invoices, record payments and track outstanding balances.</p>
+ <div class="bill-tabs">${["overview","new invoice","customers","invoices","settings"].map(t=>`<button class="${billingTab===t?"active":""}" data-tab="${t}">${t.replace(/^./,x=>x.toUpperCase())}</button>`).join("")}</div><div id="billContent"></div>`;
+ p.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{billingTab=b.dataset.tab;renderBilling()});
+ const c=$("billContent");
+ if(billingTab==="overview") c.innerHTML=`<div class="bill-grid"><div class="bill-card"><small>Invoices</small><h2>${billingInvoices.length}</h2></div><div class="bill-card"><small>Invoice value</small><h2>${money(total)}</h2></div><div class="bill-card"><small>Customers</small><h2>${billingCustomers.length}</h2></div></div><div class="bill-card"><b>GST note</b><p class="muted">Your GST registration is currently pending. Use non-GST bills until registration is effective. Do not issue GST tax invoices before then.</p></div><button class="bill-action bill-primary" id="billStart">Create invoice</button>`;
+ else if(billingTab==="customers") c.innerHTML=`<div class="bill-card"><h3>Add customer</h3><div class="bill-grid"><div><label>Name *</label><input id="bcName"></div><div><label>Phone</label><input id="bcPhone"></div><div><label>Email</label><input id="bcEmail"></div><div><label>GSTIN</label><input id="bcGstin"></div><div><label>State</label><input id="bcState"></div></div><label>Address</label><textarea id="bcAddress"></textarea><p><button class="bill-action bill-primary" id="bcSave">Save customer</button></p></div><div class="bill-card"><h3>Customers (${billingCustomers.length})</h3>${billingCustomers.map(x=>`<p><b>${billEsc(x.name)}</b> · ${billEsc(x.phone||"")} · ${billEsc(x.gstin||"")}</p>`).join("")||"No customers yet."}</div>`;
+ else if(billingTab==="new invoice") c.innerHTML=`<div class="bill-card"><h3>New invoice</h3><div class="bill-grid"><div><label>Invoice type</label><select id="biType"><option value="non_gst">Non-GST bill</option><option value="gst">GST invoice (only after registration is effective)</option></select></div><div><label>Customer</label><select id="biCustomer"><option value="">Walk-in / enter below</option>${billingCustomers.map(x=>`<option value="${x.id}">${billEsc(x.name)}</option>`).join("")}</select></div><div><label>Customer name *</label><input id="biName"></div><div><label>Phone</label><input id="biPhone"></div><div><label>Invoice date</label><input id="biDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div><div><label>Due date</label><input id="biDue" type="date"></div></div><h4>Items</h4><div id="biItems"><div class="bill-grid bill-item"><div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div></div></div><button class="bill-action" id="biAdd">+ Add item</button><label>Notes</label><textarea id="biNotes"></textarea><p class="muted">GST calculations are split into CGST/SGST or IGST using the configured business state and customer state. Verify tax treatment before issuing.</p><button class="bill-action bill-primary" id="biSave">Save & issue invoice</button><p id="biMsg" class="muted"></p></div>`;
+ else if(billingTab==="invoices") c.innerHTML=`<div class="bill-card"><h3>Invoices</h3>${billingInvoices.map(x=>`<div class="bill-row" style="border-bottom:1px solid #ddd;padding:9px 0"><div><b>${billEsc(x.invoice_number)}</b><br><small>${billEsc(x.customer_name)} · ${billEsc(x.invoice_date)}</small></div><div>${money(x.grand_total)}</div><button class="bill-action" data-print="${x.id}">PDF / Print</button><button class="bill-action" data-pay="${x.id}">Add payment</button></div>`).join("")||"No invoices yet."}</div>`;
+ else c.innerHTML=`<div class="bill-card"><h3>Business invoice settings</h3><div class="bill-grid"><div><label>Business name</label><input id="bsName" value="${billEsc(billingSettings?.business_name||"VESMORA")}"></div><div><label>Phone</label><input id="bsPhone" value="${billEsc(billingSettings?.phone||"")}"></div><div><label>Email</label><input id="bsEmail" value="${billEsc(billingSettings?.email||"")}"></div><div><label>GSTIN (leave blank until active)</label><input id="bsGstin" value="${billEsc(billingSettings?.gstin||"")}"></div><div><label>State</label><input id="bsState" value="${billEsc(billingSettings?.state||"")}"></div><div><label>Invoice prefix</label><input id="bsPrefix" value="${billEsc(billingSettings?.invoice_prefix||"VES")}"></div><div><label>UPI ID</label><input id="bsUpi" value="${billEsc(billingSettings?.upi_id||"")}"></div><div><label>UPI payee name</label><input id="bsPayee" value="${billEsc(billingSettings?.upi_payee_name||"")}"></div></div><label>Business address</label><textarea id="bsAddress">${billEsc(billingSettings?.business_address||"")}</textarea><button class="bill-action bill-primary" id="bsSave">Save settings</button></div>`;
+ if($("billStart"))$("billStart").onclick=()=>{billingTab="new invoice";renderBilling()};
+ if($("bcSave"))$("bcSave").onclick=saveBillingCustomer;
+ if($("biAdd"))$("biAdd").onclick=()=>{const d=document.createElement("div");d.className="bill-grid bill-item";d.innerHTML='<div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>';$("biItems").append(d)};
+ if($("biCustomer"))$("biCustomer").onchange=e=>{const x=billingCustomers.find(z=>z.id===e.target.value);if(x){$("biName").value=x.name;$("biPhone").value=x.phone||""}};
+ if($("biSave"))$("biSave").onclick=saveBillingInvoice;
+ if($("bsSave"))$("bsSave").onclick=saveBillingSettings;
+ c.querySelectorAll("[data-print]").forEach(b=>b.onclick=()=>printBillingInvoice(b.dataset.print));
+ c.querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>recordBillingPayment(b.dataset.pay));
+}
+async function saveBillingCustomer(){const name=$("bcName").value.trim();if(!name)return alert("Enter customer name.");const row={company_id:companyId,name,phone:$("bcPhone").value.trim(),email:$("bcEmail").value.trim(),gstin:$("bcGstin").value.trim(),state:$("bcState").value.trim(),address:$("bcAddress").value.trim(),created_by:user.id};const {error}=await supabaseClient.from("billing_customers").insert(row);if(error)return alert(error.message);await loadBillingData();renderBilling();}
+async function saveBillingSettings(){const row={company_id:companyId,business_name:$("bsName").value.trim()||"VESMORA",phone:$("bsPhone").value.trim(),email:$("bsEmail").value.trim(),gstin:$("bsGstin").value.trim()||null,state:$("bsState").value.trim(),invoice_prefix:$("bsPrefix").value.trim()||"VES",upi_id:$("bsUpi").value.trim(),upi_payee_name:$("bsPayee").value.trim(),business_address:$("bsAddress").value.trim()};const q=billingSettings?supabaseClient.from("billing_settings").update(row).eq("company_id",companyId):supabaseClient.from("billing_settings").insert(row);const {error}=await q;if(error)return alert(error.message);await loadBillingData();alert("Settings saved.");}
+async function saveBillingInvoice(){
+ const msg=$("biMsg"),type=$("biType").value,name=$("biName").value.trim();if(!name){msg.textContent="Enter customer name.";return;}
+ if(type==="gst"&&!billingSettings?.gstin){msg.textContent="Add your active GSTIN in Settings before issuing a GST invoice.";return;}
+ if(type==="gst"){msg.textContent="Confirm your GST registration is effective and tax details are correct before issuing.";if(!confirm("Is your GST registration effective and are the GST details correct?"))return;}
+ const items=[...document.querySelectorAll(".bill-item")].map(e=>({name:e.querySelector(".itName").value.trim(),qty:Number(e.querySelector(".itQty").value||0),price:Number(e.querySelector(".itPrice").value||0),rate:type==="gst"?Number(e.querySelector(".itGst").value||0):0}));if(!items.length||items.some(x=>!x.name||x.qty<=0||x.price<0)){msg.textContent="Enter valid item names, quantities and prices.";return;}
+ const subtotal=items.reduce((a,x)=>a+x.qty*x.price,0);const sameState=($("biCustomer").value?billingCustomers.find(x=>x.id===$("biCustomer").value)?.state===billingSettings?.state:true);let cgst=0,sgst=0,igst=0;
+ const itemRows=items.map(x=>{const taxable=x.qty*x.price;const tax=taxable*x.rate/100;const c=type==="gst"&&sameState?tax/2:0,g=type==="gst"&&sameState?tax/2:0,i=type==="gst"&&!sameState?tax:0;cgst+=c;sgst+=g;igst+=i;return {...x,taxable,c,g,i,total:taxable+tax}});
+ const next= billingInvoices.length+1;const prefix=billingSettings?.invoice_prefix||"VES";const invoiceNumber=`${prefix}-${new Date().getFullYear()}-${String(next).padStart(4,"0")}`;
+ const customer=billingCustomers.find(x=>x.id===$("biCustomer").value);const invoice={company_id:companyId,customer_id:customer?.id||null,invoice_number:invoiceNumber,invoice_type:type,invoice_date:$("biDate").value, due_date:$("biDue").value||null,customer_name:name,customer_phone:$("biPhone").value.trim(),customer_address:customer?.address||null,customer_gstin:customer?.gstin||null,place_of_supply:customer?.state||null,subtotal,discount_total:0,taxable_total:subtotal,cgst_total:cgst,sgst_total:sgst,igst_total:igst,grand_total:subtotal+cgst+sgst+igst,notes:$("biNotes").value.trim(),status:"issued",created_by:user.id};
+ const {data,error}=await supabaseClient.from("billing_invoices").insert(invoice).select().single();if(error){msg.textContent=error.message;return;}
+ const rows=itemRows.map(x=>({company_id:companyId,invoice_id:data.id,product_name:x.name,quantity:x.qty,unit:"unit",unit_price:x.price,discount_amount:0,taxable_amount:x.taxable,gst_rate:x.rate,cgst_amount:x.c,sgst_amount:x.g,igst_amount:x.i,total_amount:x.total}));const ins=await supabaseClient.from("billing_invoice_items").insert(rows);if(ins.error){msg.textContent="Invoice saved, but item saving failed: "+ins.error.message;return;}
+ await loadBillingData();billingTab="invoices";renderBilling();alert("Invoice created: "+invoiceNumber);
+}
+async function recordBillingPayment(id){const amount=prompt("Payment amount (₹):");if(amount===null)return;const n=Number(amount);if(!Number.isFinite(n)||n<=0)return alert("Enter a valid amount.");const method=(prompt("Payment method: cash, upi, bank, other","upi")||"upi").toLowerCase();if(!["cash","upi","bank","other"].includes(method))return alert("Invalid payment method.");const {error}=await supabaseClient.from("billing_payments").insert({company_id:companyId,invoice_id:id,amount:n,payment_method:method,received_by:user.id});if(error)return alert(error.message);alert("Payment recorded.");}
+async function printBillingInvoice(id){const inv=billingInvoices.find(x=>x.id===id);if(!inv)return;const [it,pay]=await Promise.all([supabaseClient.from("billing_invoice_items").select("*").eq("invoice_id",id).eq("company_id",companyId),supabaseClient.from("billing_payments").select("amount").eq("invoice_id",id).eq("company_id",companyId)]);if(it.error||pay.error)return alert((it.error||pay.error).message);const paid=(pay.data||[]).reduce((a,x)=>a+Number(x.amount),0);const w=window.open("","_blank");if(!w)return alert("Allow pop-ups to print the invoice.");w.document.write(`<html><head><title>${billEsc(inv.invoice_number)}</title><style>body{font:14px Arial;margin:35px;color:#222}table{width:100%;border-collapse:collapse}td,th{border:1px solid #bbb;padding:8px;text-align:left}.right{text-align:right}</style></head><body><h1>${billEsc(billingSettings?.business_name||"VESMORA")}</h1><p>${billEsc(billingSettings?.business_address||"")}<br>${billEsc(billingSettings?.phone||"")} ${billEsc(billingSettings?.email||"")}<br>${inv.invoice_type==="gst"?"GSTIN: "+billEsc(billingSettings?.gstin||""):"NON-GST BILL"}</p><hr><h2>Invoice ${billEsc(inv.invoice_number)}</h2><p>Date: ${billEsc(inv.invoice_date)}<br>Bill to: ${billEsc(inv.customer_name)}<br>${billEsc(inv.customer_address||"")}</p><table><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Tax %</th><th>Total</th></tr>${(it.data||[]).map(x=>`<tr><td>${billEsc(x.product_name)}</td><td>${x.quantity}</td><td>${money(x.unit_price)}</td><td>${x.gst_rate}</td><td>${money(x.total_amount)}</td></tr>`).join("")}</table><h3 class="right">Total: ${money(inv.grand_total)}</h3><p>Paid: ${money(paid)}<br>Balance: ${money(Number(inv.grand_total)-paid)}</p><p>${billEsc(inv.notes||"")}</p><button onclick="window.print()">Print / Save as PDF</button></body></html>`);w.document.close();}
