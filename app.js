@@ -134,12 +134,15 @@ function moduleButton([id, name, ico]) {
   b.onclick = () => {
     selected = id;
     renderModules();
-    if (id === "billing") {
-      showBilling();
-    } else {
-      hideBilling();
-      loadRecords();
-    }
+   if (id === "billing") {
+  showBilling();
+} else if (id === "goats") {
+  hideBilling();
+  showGoatFarm();
+} else {
+  hideBilling();
+  loadRecords();
+}
   };
 
   return b;
