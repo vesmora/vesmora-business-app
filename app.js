@@ -951,16 +951,102 @@ function renderGoatFarm() {
       `).join("") || "<p>No animals registered yet.</p>";
   }
 
-  else {
-    c.innerHTML = `
-      <div class="goat-card">
-        <h3>${goatTab.charAt(0).toUpperCase() + goatTab.slice(1)}</h3>
-        <p class="goat-muted">
-          This section will be connected to its dedicated records next.
-        </p>
-      </div>
-    `;
-  }
+ else if (goatTab === "breeding") {
+  const doeOptions = goatAnimals
+    .filter(a => a.animal_type === "doe" && a.status === "active")
+    .map(a => `<option value="${a.id}">${goatEscape(a.animal_tag)}</option>`)
+    .join("");
+
+  const buckOptions = goatAnimals
+    .filter(a => a.animal_type === "buck" && a.status === "active")
+    .map(a => `<option value="${a.id}">${goatEscape(a.animal_tag)}</option>`)
+    .join("");
+
+  c.innerHTML = `
+    <div class="goat-card">
+      <h3>Record mating</h3>
+
+      <label>Female goat (Doe) *</label>
+      <select id="gbDoe">
+        <option value="">Select female goat</option>
+        ${doeOptions}
+      </select>
+
+      <label>Male goat (Buck)</label>
+      <select id="gbBuck">
+        <option value="">Select buck</option>
+        ${buckOptions}
+      </select>
+
+      <label>Mating date</label>
+      <input id="gbMating" type="date">
+
+      <label>Expected kidding date</label>
+      <input id="gbExpected" type="date">
+
+      <label>Actual kidding date</label>
+      <input id="gbActual" type="date">
+
+      <label>Number of kids born</label>
+      <input id="gbKids" type="number" min="0" value="0">
+
+      <label>Notes</label>
+      <textarea id="gbNotes"></textarea>
+
+      <button class="goat-primary" id="gbSave">Save breeding record</button>
+      <p id="gbMessage"></p>
+    </div>
+
+    <div class="goat-card">
+      <h3>Breeding history</h3>
+      <div id="gbHistory">Loading...</div>
+    </div>
+  `;
+
+  $("gbSave").onclick = async () => {
+    const doe = $("gbDoe").value;
+
+    if (!doe) {
+      $("gbMessage").textContent = "Please select a female goat.";
+      return;
+    }
+
+    const { error } = await supabaseClient
+      .from("goat_breeding")
+      .insert({
+        company_id: companyId,
+        doe_id: doe,
+        buck_id: $("gbBuck").value || null,
+        mating_date: $("gbMating").value || null,
+        expected_kidding_date: $("gbExpected").value || null,
+        actual_kidding_date: $("gbActual").value || null,
+        kids_born: Number($("gbKids").value || 0),
+        notes: $("gbNotes").value.trim() || null,
+        created_by: user.id
+      });
+
+    if (error) {
+      $("gbMessage").textContent = error.message;
+      return;
+    }
+
+    $("gbMessage").textContent = "Breeding record saved!";
+    loadGoatBreedingHistory();
+  };
+
+  loadGoatBreedingHistory();
+}
+
+else {
+  c.innerHTML = `
+    <div class="goat-card">
+      <h3>${goatTab.charAt(0).toUpperCase() + goatTab.slice(1)}</h3>
+      <p class="goat-muted">
+        This section will be connected to its dedicated records next.
+      </p>
+    </div>
+  `;
+}
 }
 
 function goatEscape(v) {
@@ -1003,4 +1089,35 @@ async function saveGoatAnimal() {
 
   goatTab = "animals";
   await loadGoatData();
+}
+async function loadGoatBreedingHistory() {
+  const box = $("gbHistory");
+  if (!box) return;
+
+  const { data, error } = await supabaseClient
+    .from("goat_breeding")
+    .select("*")
+    .eq("company_id", companyId)
+    .order("mating_date", { ascending: false });
+
+  if (error) {
+    box.textContent = error.message;
+    return;
+  }
+
+  box.innerHTML = (data || []).map(r => {
+    const doe = goatAnimals.find(a => a.id === r.doe_id);
+    const buck = goatAnimals.find(a => a.id === r.buck_id);
+
+    return `
+      <div class="goat-card">
+        <b>Doe: ${goatEscape(doe?.animal_tag || "Unknown")}</b>
+        <p>Buck: ${goatEscape(buck?.animal_tag || "Not recorded")}</p>
+        <p>Mating: ${goatEscape(r.mating_date || "—")}</p>
+        <p>Expected kidding: ${goatEscape(r.expected_kidding_date || "—")}</p>
+        <p>Actual kidding: ${goatEscape(r.actual_kidding_date || "—")}</p>
+        <p>Kids born: ${r.kids_born}</p>
+      </div>
+    `;
+  }).join("") || "No breeding records yet.";
 }
