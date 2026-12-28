@@ -9,6 +9,7 @@ window.VESMORA_CONFIG = {
 };
 
 const ALLOWED_EMAILS = ["harryyy0509@gmail.com", "vsmglobal5@gmail.com"];
+
 const MODULES = [
   ["dashboard", "Dashboard", "▦"], ["goats", "Goat farming", "🐐"],
   ["poultry", "Poultry farming", "🐓"], ["dairy", "Dairy & milk", "🥛"],
@@ -19,99 +20,189 @@ const MODULES = [
   ["exports", "Export business", "🚢"], ["employees", "Employees", "🧑‍💼"],
   ["reports", "Reports", "📊"], ["billing", "Billing & invoices", "🧾"]
 ];
-const $ = id => document.getElementById(id);
-let supabaseClient = null, user = null, companyId = null, selected = "dashboard", records = [];
-const money = n => new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(n)||0);
-const today = () => new Date().toISOString().slice(0,10);
-const isAllowedEmail = email => ALLOWED_EMAILS.includes((email||"").trim().toLowerCase());
-const configured = () => !!(window.VESMORA_CONFIG?.SUPABASE_URL && window.VESMORA_CONFIG?.SUPABASE_ANON_KEY);
-const esc = v => String(v ?? "").replace(/[&<>"']/g, x => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
 
-// Module-specific data definitions. All values are stored in business_records.payload.
+const $ = id => document.getElementById(id);
+
+let supabaseClient = null;
+let user = null;
+let companyId = null;
+let selected = "dashboard";
+let records = [];
+
+const money = n => new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 2
+}).format(Number(n) || 0);
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const isAllowedEmail = email =>
+  ALLOWED_EMAILS.includes((email || "").trim().toLowerCase());
+
+const configured = () =>
+  !!(window.VESMORA_CONFIG?.SUPABASE_URL &&
+     window.VESMORA_CONFIG?.SUPABASE_ANON_KEY);
+
+const esc = v => String(v ?? "").replace(/[&<>"']/g, x => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;"
+}[x]));
+
+// Module-specific fields stored in business_records.payload.
+
 const MODULE_FIELDS = {
   poultry: [
-    ["batch_name","Batch / flock name","text",true], ["breed","Breed / strain","text"],
-    ["purpose","Purpose","select",false,["Egg production","Meat","Breeding","Chicks"]],
-    ["birds_placed","Birds placed","number"], ["current_birds","Current live birds","number"],
-    ["placement_date","Placement date","date"], ["eggs_collected","Eggs collected","number"],
-    ["mortality","Mortality","number"], ["feed_kg","Feed used (kg)","number"],
-    ["sales_amount","Sales amount (₹)","number"], ["notes","Notes","textarea"]
+    ["batch_name", "Batch / flock name", "text", true],
+    ["breed", "Breed / strain", "text"],
+    ["purpose", "Purpose", "select", false, ["Egg production", "Meat", "Breeding", "Chicks"]],
+    ["birds_placed", "Birds placed", "number"],
+    ["current_birds", "Current live birds", "number"],
+    ["placement_date", "Placement date", "date"],
+    ["eggs_collected", "Eggs collected", "number"],
+    ["mortality", "Mortality", "number"],
+    ["feed_kg", "Feed used (kg)", "number"],
+    ["sales_amount", "Sales amount (₹)", "number"],
+    ["notes", "Notes", "textarea"]
   ],
+
   dairy: [
-    ["entry_type","Record type","select",true,["Milk collection","Milk production","Milk processing","Milk sale"]],
-    ["product","Milk / product name","text",true], ["quantity","Quantity (litres / units)","number"],
-    ["fat_percent","Fat (%)","number"], ["snf_percent","SNF (%)","number"],
-    ["processed_quantity","Processed quantity","number"], ["buyer","Buyer / customer","text"],
-    ["amount","Amount (₹)","number"], ["notes","Notes","textarea"]
+    ["entry_type", "Record type", "select", true, ["Milk collection", "Milk production", "Milk processing", "Milk sale"]],
+    ["product", "Milk / product name", "text", true],
+    ["quantity", "Quantity (litres / units)", "number"],
+    ["fat_percent", "Fat (%)", "number"],
+    ["snf_percent", "SNF (%)", "number"],
+    ["processed_quantity", "Processed quantity", "number"],
+    ["buyer", "Buyer / customer", "text"],
+    ["amount", "Amount (₹)", "number"],
+    ["notes", "Notes", "textarea"]
   ],
+
   crops: [
-    ["crop_name","Crop name","text",true], ["plot","Plot / field","text"],
-    ["area_acres","Area (acres)","number"], ["activity","Activity","select",false,["Land preparation","Sowing","Irrigation","Fertilising","Pest control","Harvesting"]],
-    ["seed_quantity","Seed quantity","number"], ["sowing_date","Sowing date","date"],
-    ["harvest_quantity","Harvest quantity","number"], ["unit","Unit","select",false,["kg","quintal","tonne","bundle","litre"]],
-    ["cost","Cost (₹)","number"], ["notes","Notes","textarea"]
+    ["crop_name", "Crop name", "text", true],
+    ["plot", "Plot / field", "text"],
+    ["area_acres", "Area (acres)", "number"],
+    ["activity", "Activity", "select", false, ["Land preparation", "Sowing", "Irrigation", "Fertilising", "Pest control", "Harvesting"]],
+    ["seed_quantity", "Seed quantity", "number"],
+    ["sowing_date", "Sowing date", "date"],
+    ["harvest_quantity", "Harvest quantity", "number"],
+    ["unit", "Unit", "select", false, ["kg", "quintal", "tonne", "bundle", "litre"]],
+    ["cost", "Cost (₹)", "number"],
+    ["notes", "Notes", "textarea"]
   ],
+
   production: [
-    ["product_name","Product name","text",true], ["batch_number","Batch number","text"],
-    ["raw_material","Raw material","text"], ["input_quantity","Input quantity","number"],
-    ["output_quantity","Output quantity","number"], ["unit","Unit","text"],
-    ["production_date","Production date","date"], ["cost","Production cost (₹)","number"],
-    ["status","Status","select",false,["Planned","In progress","Completed","On hold"]], ["notes","Notes","textarea"]
+    ["product_name", "Product name", "text", true],
+    ["batch_number", "Batch number", "text"],
+    ["raw_material", "Raw material", "text"],
+    ["input_quantity", "Input quantity", "number"],
+    ["output_quantity", "Output quantity", "number"],
+    ["unit", "Unit", "text"],
+    ["production_date", "Production date", "date"],
+    ["cost", "Production cost (₹)", "number"],
+    ["status", "Status", "select", false, ["Planned", "In progress", "Completed", "On hold"]],
+    ["notes", "Notes", "textarea"]
   ],
+
   inventory: [
-    ["item_name","Item / product name","text",true], ["sku","SKU / item code","text"],
-    ["category","Category","text"], ["movement","Stock movement","select",false,["Opening stock","Stock received","Stock issued","Adjustment"]],
-    ["quantity","Quantity","number"], ["unit","Unit","select",false,["piece","kg","gram","litre","bag","box","packet","dozen"]],
-    ["reorder_level","Reorder level","number"], ["unit_cost","Unit cost (₹)","number"],
-    ["supplier","Supplier","text"], ["notes","Notes","textarea"]
+    ["item_name", "Item / product name", "text", true],
+    ["sku", "SKU / item code", "text"],
+    ["category", "Category", "text"],
+    ["movement", "Stock movement", "select", false, ["Opening stock", "Stock received", "Stock issued", "Adjustment"]],
+    ["quantity", "Quantity", "number"],
+    ["unit", "Unit", "select", false, ["piece", "kg", "gram", "litre", "bag", "box", "packet", "dozen"]],
+    ["reorder_level", "Reorder level", "number"],
+    ["unit_cost", "Unit cost (₹)", "number"],
+    ["supplier", "Supplier", "text"],
+    ["notes", "Notes", "textarea"]
   ],
+
   purchases: [
-    ["supplier","Supplier name","text",true], ["item_name","Item purchased","text",true],
-    ["invoice_number","Supplier invoice number","text"], ["quantity","Quantity","number"],
-    ["unit","Unit","text"], ["unit_price","Unit price (₹)","number"],
-    ["amount","Total amount (₹)","number"], ["payment_status","Payment status","select",false,["Unpaid","Part paid","Paid"]],
-    ["due_date","Due date","date"], ["notes","Notes","textarea"]
+    ["supplier", "Supplier name", "text", true],
+    ["item_name", "Item purchased", "text", true],
+    ["invoice_number", "Supplier invoice number", "text"],
+    ["quantity", "Quantity", "number"],
+    ["unit", "Unit", "text"],
+    ["unit_price", "Unit price (₹)", "number"],
+    ["amount", "Total amount (₹)", "number"],
+    ["payment_status", "Payment status", "select", false, ["Unpaid", "Part paid", "Paid"]],
+    ["due_date", "Due date", "date"],
+    ["notes", "Notes", "textarea"]
   ],
+
   sales: [
-    ["customer","Customer name","text",true], ["product","Product / service","text",true],
-    ["quantity","Quantity","number"], ["unit","Unit","text"],
-    ["unit_price","Unit price (₹)","number"], ["amount","Total sale amount (₹)","number",true],
-    ["payment_status","Payment status","select",false,["Unpaid","Part paid","Paid"]],
-    ["payment_method","Payment method","select",false,["Cash","UPI","Bank transfer","Credit","Other"]],
-    ["notes","Notes","textarea"]
+    ["customer", "Customer name", "text", true],
+    ["product", "Product / service", "text", true],
+    ["quantity", "Quantity", "number"],
+    ["unit", "Unit", "text"],
+    ["unit_price", "Unit price (₹)", "number"],
+    ["amount", "Total sale amount (₹)", "number", true],
+    ["payment_status", "Payment status", "select", false, ["Unpaid", "Part paid", "Paid"]],
+    ["payment_method", "Payment method", "select", false, ["Cash", "UPI", "Bank transfer", "Credit", "Other"]],
+    ["notes", "Notes", "textarea"]
   ],
+
   expenses: [
-    ["category","Expense category","select",true,["Feed","Medicine / veterinary","Labour","Transport","Utilities","Equipment","Seeds / fertiliser","Packaging","Rent","Other"]],
-    ["description","Description","text",true], ["vendor","Paid to / vendor","text"],
-    ["amount","Amount (₹)","number",true], ["payment_method","Payment method","select",false,["Cash","UPI","Bank transfer","Card","Other"]],
-    ["reference","Bill / reference number","text"], ["notes","Notes","textarea"]
+    ["category", "Expense category", "select", true, ["Feed", "Medicine / veterinary", "Labour", "Transport", "Utilities", "Equipment", "Seeds / fertiliser", "Packaging", "Rent", "Other"]],
+    ["description", "Description", "text", true],
+    ["vendor", "Paid to / vendor", "text"],
+    ["amount", "Amount (₹)", "number", true],
+    ["payment_method", "Payment method", "select", false, ["Cash", "UPI", "Bank transfer", "Card", "Other"]],
+    ["reference", "Bill / reference number", "text"],
+    ["notes", "Notes", "textarea"]
   ],
+
   customers: [
-    ["name","Customer name","text",true], ["phone","Phone","tel"], ["email","Email","email"],
-    ["customer_type","Customer type","select",false,["Retail","Wholesale","Distributor","Exporter","Other"]],
-    ["gstin","GSTIN","text"], ["state","State","text"], ["address","Address","textarea"], ["notes","Notes","textarea"]
+    ["name", "Customer name", "text", true],
+    ["phone", "Phone", "tel"],
+    ["email", "Email", "email"],
+    ["customer_type", "Customer type", "select", false, ["Retail", "Wholesale", "Distributor", "Exporter", "Other"]],
+    ["gstin", "GSTIN", "text"],
+    ["state", "State", "text"],
+    ["address", "Address", "textarea"],
+    ["notes", "Notes", "textarea"]
   ],
+
   suppliers: [
-    ["name","Supplier name","text",true], ["contact_person","Contact person","text"],
-    ["phone","Phone","tel"], ["email","Email","email"], ["category","Supply category","text"],
-    ["gstin","GSTIN","text"], ["state","State","text"], ["address","Address","textarea"], ["notes","Notes","textarea"]
+    ["name", "Supplier name", "text", true],
+    ["contact_person", "Contact person", "text"],
+    ["phone", "Phone", "tel"],
+    ["email", "Email", "email"],
+    ["category", "Supply category", "text"],
+    ["gstin", "GSTIN", "text"],
+    ["state", "State", "text"],
+    ["address", "Address", "textarea"],
+    ["notes", "Notes", "textarea"]
   ],
+
   exports: [
-    ["buyer","Overseas buyer","text",true], ["country","Destination country","text",true],
-    ["product","Product","text",true], ["quantity","Quantity","number"], ["unit","Unit","text"],
-    ["currency","Invoice currency","select",false,["USD","EUR","GBP","AED","INR","Other"]],
-    ["order_value","Order value (₹ equivalent)","number"], ["incoterm","Incoterm","text"],
-    ["shipment_date","Shipment date","date"], ["status","Order status","select",false,["Enquiry","Confirmed","Processing","Ready to ship","Shipped","Delivered","Cancelled"]],
-    ["documents","Documents / references","textarea"], ["notes","Notes","textarea"]
+    ["buyer", "Overseas buyer", "text", true],
+    ["country", "Destination country", "text", true],
+    ["product", "Export product", "text", true],
+    ["quantity", "Quantity", "number"],
+    ["unit", "Unit", "text"],
+    ["currency", "Currency", "select", false, ["USD", "EUR", "GBP", "AED", "INR"]],
+    ["order_value", "Order value (₹)", "number"],
+    ["shipment_date", "Shipment date", "date"],
+    ["status", "Order status", "select", false, ["Inquiry", "Confirmed", "Processing", "Shipped", "Delivered"]],
+    ["documents", "Documents / notes", "textarea"]
   ],
+
   employees: [
-    ["name","Employee name","text",true], ["employee_code","Employee ID","text"],
-    ["role","Job role","text"], ["phone","Phone","tel"], ["joining_date","Joining date","date"],
-    ["salary","Monthly salary (₹)","number"], ["attendance_status","Attendance","select",false,["Present","Absent","Half day","Leave","Weekly off"]],
-    ["status","Employment status","select",false,["Active","On leave","Inactive"]], ["notes","Notes","textarea"]
+    ["name", "Employee name", "text", true],
+    ["employee_code", "Employee ID", "text"],
+    ["role", "Job role", "text"],
+    ["phone", "Phone", "tel"],
+    ["joining_date", "Joining date", "date"],
+    ["salary", "Monthly salary (₹)", "number"],
+    ["status", "Employment status", "select", false, ["Active", "On leave", "Inactive"]],
+    ["attendance_status", "Attendance", "select", false, ["Present", "Absent", "Half day", "Leave"]],
+    ["notes", "Notes", "textarea"]
   ]
 };
-
 function setAuthMessage(message){ if($("authMsg")) $("authMsg").textContent=message; }
 function showSetup(){ if($("setupNotice")){ $("setupNotice").classList.remove("hidden"); $("setupNotice").innerHTML="<b>Setup required:</b> Check Supabase configuration, database schema and JavaScript CDN connection."; } }
 function setupLoginScreen(){
@@ -141,9 +232,7 @@ async function deleteRecord(id){if(!user||!isAllowedEmail(user.email)){alert("Ac
 async function fetchAllBusinessRecords(){const {data,error}=await supabaseClient.from("business_records").select("module,record_date,payload").eq("company_id",companyId).order("record_date",{ascending:false}).limit(2000);if(error)throw error;return data||[];}
 async function renderDashboard(){const p=moduleHost();p.innerHTML="<h2>Business dashboard</h2><p class='vm-muted'>A summary of activity recorded in your VESMORA workspace.</p><p>Loading business summary...</p>";try{const rows=await fetchAllBusinessRecords();const sales=rows.filter(r=>r.module==="sales"),expenses=rows.filter(r=>r.module==="expenses");const salesTotal=sales.reduce((a,r)=>a+Number(r.payload?.amount||0),0),expenseTotal=expenses.reduce((a,r)=>a+Number(r.payload?.amount||0),0);const count=id=>rows.filter(r=>r.module===id).length;p.innerHTML=`<h2>Business dashboard</h2><p class="vm-muted">A summary of activity recorded in your VESMORA workspace.</p><div class="vm-grid"><div class="vm-card"><small>Sales records</small><div class="vm-stat">${sales.length}</div><b>${money(salesTotal)}</b></div><div class="vm-card"><small>Expense records</small><div class="vm-stat">${expenses.length}</div><b>${money(expenseTotal)}</b></div><div class="vm-card"><small>Net recorded sales less expenses</small><div class="vm-stat">${money(salesTotal-expenseTotal)}</div></div><div class="vm-card"><small>Total business records</small><div class="vm-stat">${rows.length}</div></div></div><div class="vm-card"><h3>Module activity</h3><div class="vm-grid">${MODULES.filter(m=>!['dashboard','reports','billing','goats'].includes(m[0])).map(m=>`<div><b>${esc(m[1])}</b><div>${count(m[0])} records</div></div>`).join("")}</div></div><div class="vm-card"><h3>Quick access</h3><div class="vm-tabs">${MODULES.filter(m=>!['dashboard','reports'].includes(m[0])).map(m=>`<button data-go="${m[0]}">${m[2]} ${esc(m[1])}</button>`).join("")}</div></div>`;p.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>openModule(b.dataset.go));if($("salesCount"))$("salesCount").textContent=sales.length;if($("salesTotal"))$("salesTotal").textContent=money(salesTotal);if($("expenseTotal"))$("expenseTotal").textContent=money(expenseTotal);if($("netTotal"))$("netTotal").textContent=money(salesTotal-expenseTotal);}catch(e){p.innerHTML=`<p>Dashboard error: ${esc(e.message)}</p>`;}}
 async function renderReports(){const p=moduleHost();p.innerHTML="<h2>Business reports</h2><p class='vm-muted'>Loading reports...</p>";try{const rows=await fetchAllBusinessRecords();const modules=[...new Set(rows.map(r=>r.module))];p.innerHTML=`<h2>Business reports</h2><p class="vm-muted">Summary of records currently saved in your workspace. Values are based on entries provided by you.</p><div class="vm-card"><div class="vm-scroll"><table class="vm-table"><thead><tr><th>Module</th><th>Records</th><th>Recorded value</th></tr></thead><tbody>${modules.map(id=>{const list=rows.filter(r=>r.module===id),value=list.reduce((a,r)=>a+Number(r.payload?.amount??r.payload?.order_value??r.payload?.sales_amount??r.payload?.cost??0),0);return `<tr><td>${esc(MODULES.find(m=>m[0]===id)?.[1]||id)}</td><td>${list.length}</td><td>${money(value)}</td></tr>`;}).join("")||'<tr><td colspan="3">No records available.</td></tr>'}</tbody></table></div></div><div class="vm-card"><h3>Recent business entries</h3>${rows.slice(0,30).map(r=>`<p>${esc(r.record_date)} · <b>${esc(MODULES.find(m=>m[0]===r.module)?.[1]||r.module)}</b> · ${esc(getRecordTitle(r.payload||{}))}</p>`).join("")||"No records yet."}</div>`;}catch(e){p.innerHTML=`<p>Reports error: ${esc(e.message)}</p>`;}}
-
 async function loginWithCode(){const email=$("email").value.trim().toLowerCase(),code=$("password").value.trim();if(!isAllowedEmail(email)){setAuthMessage("This email address is not authorized.");return;}if(!/^\d{6}$/.test(code)){setAuthMessage("Enter your complete 6-digit access code.");return;}$("signin").disabled=true;setAuthMessage("Verifying your access code...");try{const {data,error}=await supabaseClient.functions.invoke("vesmora-login",{body:{email,code}});if(error){let message=error.message;try{const response=await error.context.json();message=response.error||message;}catch(_){}setAuthMessage(message);return;}if(!data?.success||!data?.token_hash){setAuthMessage(data?.error||"Login verification failed.");return;}const {data:sessionData,error:sessionError}=await supabaseClient.auth.verifyOtp({token_hash:data.token_hash,type:"magiclink"});if(sessionError){setAuthMessage(sessionError.message);return;}if(!isAllowedEmail(sessionData.user?.email)){await supabaseClient.auth.signOut();setAuthMessage("Unauthorized account.");return;}setAuthMessage("Login successful.");}catch(e){console.error(e);setAuthMessage("Unable to connect. Please try again.");}finally{$("signin").disabled=false;}}
-
 // Billing module (existing billing tables and workflow)
 let billingCustomers=[],billingInvoices=[],billingSettings=null,billingTab="overview";
 function billingStyles(){if($("billingStyles"))return;const st=document.createElement("style");st.id="billingStyles";st.textContent=`#billingPanel{margin-top:18px;color:#183c30}#billingPanel .bill-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#billingPanel button,#billingPanel input,#billingPanel select,#billingPanel textarea{font:inherit}#billingPanel .bill-tabs button,#billingPanel .bill-action{border:1px solid #cbd5ce;border-radius:9px;padding:9px 13px;background:#f6f5ef;color:#183c30;cursor:pointer}#billingPanel .bill-tabs button.active,#billingPanel .bill-primary{background:#245b45;color:white;border-color:#245b45}#billingPanel .bill-card{background:#fff;border:1px solid #dce4dc;border-radius:12px;padding:14px;margin:10px 0}#billingPanel .bill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}#billingPanel label{display:block;font-size:13px;margin:8px 0 4px}#billingPanel input,#billingPanel select,#billingPanel textarea{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5ce;border-radius:8px;background:white;color:#183c30}#billingPanel table{width:100%;border-collapse:collapse;margin:10px 0}#billingPanel th,#billingPanel td{padding:8px;border-bottom:1px solid #e2e8e2;text-align:left;font-size:13px}#billingPanel .muted{color:#66756c}#billingPanel .bill-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#billingPanel .bill-row>*{flex:1}`;document.head.append(st);}
@@ -153,12 +242,12 @@ async function showBilling(){if(!companyId){alert("Business workspace is not con
 async function loadBillingData(){const [c,i,s]=await Promise.all([supabaseClient.from("billing_customers").select("*").eq("company_id",companyId).order("name"),supabaseClient.from("billing_invoices").select("*").eq("company_id",companyId).order("invoice_date",{ascending:false}).limit(100),supabaseClient.from("billing_settings").select("*").eq("company_id",companyId).maybeSingle()]);if(c.error||i.error||s.error){alert("Billing data error: "+(c.error||i.error||s.error).message);return;}billingCustomers=c.data||[];billingInvoices=i.data||[];billingSettings=s.data||null;}
 function billEsc(v){return esc(v);}
 function renderBilling(){const p=billingHost(),total=billingInvoices.reduce((a,x)=>a+Number(x.grand_total||0),0);p.innerHTML=`<h2>Billing & invoices</h2><p class="muted">Create invoices, record payments and track outstanding balances.</p><div class="bill-tabs">${["overview","new invoice","customers","invoices","settings"].map(t=>`<button class="${billingTab===t?"active":""}" data-tab="${t}">${t.replace(/^./,x=>x.toUpperCase())}</button>`).join("")}</div><div id="billContent"></div>`;p.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{billingTab=b.dataset.tab;renderBilling();});const c=$("billContent");
-if(billingTab==="overview")c.innerHTML=`<div class="bill-grid"><div class="bill-card"><small>Invoices</small><h2>${billingInvoices.length}</h2></div><div class="bill-card"><small>Invoice value</small><h2>${money(total)}</h2></div><div class="bill-card"><small>Customers</small><h2>${billingCustomers.length}</h2></div></div><div class="bill-card"><b>GST note</b><p class="muted">Your GST registration is currently pending. Use non-GST bills until registration is effective. Do not issue GST tax invoices before then.</p></div><button class="bill-action bill-primary" id="billStart">Create invoice</button>`;
-else if(billingTab==="customers")c.innerHTML=`<div class="bill-card"><h3>Add customer</h3><div class="bill-grid"><div><label>Name *</label><input id="bcName"></div><div><label>Phone</label><input id="bcPhone"></div><div><label>Email</label><input id="bcEmail"></div><div><label>GSTIN</label><input id="bcGstin"></div><div><label>State</label><input id="bcState"></div></div><label>Address</label><textarea id="bcAddress"></textarea><p><button class="bill-action bill-primary" id="bcSave">Save customer</button></p></div><div class="bill-card"><h3>Customers (${billingCustomers.length})</h3>${billingCustomers.map(x=>`<p><b>${billEsc(x.name)}</b> · ${billEsc(x.phone||"")} · ${billEsc(x.gstin||"")}</p>`).join("")||"No customers yet."}</div>`;
-else if(billingTab==="new invoice")c.innerHTML=`<div class="bill-card"><h3>New invoice</h3><div class="bill-grid"><div><label>Invoice type</label><select id="biType"><option value="non_gst">Non-GST bill</option><option value="gst">GST invoice (only after registration is effective)</option></select></div><div><label>Customer</label><select id="biCustomer"><option value="">Walk-in / enter below</option>${billingCustomers.map(x=>`<option value="${x.id}">${billEsc(x.name)}</option>`).join("")}</select></div><div><label>Customer name *</label><input id="biName"></div><div><label>Phone</label><input id="biPhone"></div><div><label>Invoice date</label><input id="biDate" type="date" value="${today()}"></div><div><label>Due date</label><input id="biDue" type="date"></div></div><h4>Items</h4><div id="biItems"><div class="bill-grid bill-item"><div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div></div></div><button class="bill-action" id="biAdd">+ Add item</button><label>Notes</label><textarea id="biNotes"></textarea><p class="muted">Verify tax treatment and place of supply before issuing any tax invoice.</p><button class="bill-action bill-primary" id="biSave">Save & issue invoice</button><p id="biMsg" class="muted"></p></div>`;
-else if(billingTab==="invoices")c.innerHTML=`<div class="bill-card"><h3>Invoices</h3>${billingInvoices.map(x=>`<div class="bill-row" style="border-bottom:1px solid #ddd;padding:9px 0"><div><b>${billEsc(x.invoice_number)}</b><br><small>${billEsc(x.customer_name)} · ${billEsc(x.invoice_date)}</small></div><div>${money(x.grand_total)}</div><button class="bill-action" data-print="${x.id}">PDF / Print</button><button class="bill-action" data-pay="${x.id}">Add payment</button></div>`).join("")||"No invoices yet."}</div>`;
+if(billingTab==="overview")c.innerHTML=`<div class="bill-grid"><div class="bill-card"><small>Invoices</small><h2>${billingInvoices.length}</h2></div><div class="bill-card"><small>Invoice value</small><h2>${money(total)}</h2></div><div class="bill-card"><small>Customers</small><h2>${billingCustomers.length}</h2></div></div><div class="bill-card"><h3>GST registration reminder</h3><p class="muted">Use non-GST bills until your GST registration is effective. Do not issue GST invoices before that date.</p><button class="bill-primary" id="billStart">Create new invoice</button></div>`;
+else if(billingTab==="new invoice")c.innerHTML=`<div class="bill-card"><h3>Create invoice</h3><div class="bill-grid"><div><label>Invoice type</label><select id="biType"><option value="non_gst">Non-GST bill</option><option value="gst">GST tax invoice</option></select></div><div><label>Invoice date</label><input id="biDate" type="date" value="${today()}"></div><div><label>Due date</label><input id="biDue" type="date"></div><div><label>Existing customer</label><select id="biCustomer"><option value="">New / enter manually</option>${billingCustomers.map(x=>`<option value="${x.id}">${billEsc(x.name)}</option>`).join("")}</select></div><div><label>Customer name *</label><input id="biName"></div><div><label>Customer phone</label><input id="biPhone"></div></div><h3>Items</h3><div id="biItems"><div class="bill-grid bill-item"><div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div></div></div><button class="bill-action" id="biAdd">+ Add item</button><label>Notes</label><textarea id="biNotes"></textarea><p id="biMsg" class="muted"></p><button class="bill-primary" id="biSave">Save invoice</button></div>`;
+else if(billingTab==="customers")c.innerHTML=`<div class="bill-card"><h3>Add customer</h3><div class="bill-grid"><div><label>Name *</label><input id="bcName"></div><div><label>Phone</label><input id="bcPhone"></div><div><label>Email</label><input id="bcEmail"></div><div><label>GSTIN</label><input id="bcGstin"></div><div><label>State</label><input id="bcState"></div></div><label>Address</label><textarea id="bcAddress"></textarea><button class="bill-primary" id="bcSave">Save customer</button></div><div class="bill-card"><h3>Customers</h3>${billingCustomers.map(x=>`<p><b>${billEsc(x.name)}</b> · ${billEsc(x.phone||"")} · ${billEsc(x.state||"")}</p>`).join("")||"No customers added yet."}</div>`;
+else if(billingTab==="invoices")c.innerHTML=`<div class="bill-card"><h3>Invoices</h3><div class="vm-scroll"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${billingInvoices.map(x=>`<tr><td>${billEsc(x.invoice_number)}</td><td>${billEsc(x.invoice_date)}</td><td>${billEsc(x.customer_name)}</td><td>${money(x.grand_total)}</td><td>${billEsc(x.status)}</td><td><button data-print="${x.id}">Print</button> <button data-pay="${x.id}">Record payment</button></td></tr>`).join("")||'<tr><td colspan="6">No invoices created yet.</td></tr>'}</tbody></table></div></div>`;
 else c.innerHTML=`<div class="bill-card"><h3>Business invoice settings</h3><div class="bill-grid"><div><label>Business name</label><input id="bsName" value="${billEsc(billingSettings?.business_name||"VESMORA")}"></div><div><label>Phone</label><input id="bsPhone" value="${billEsc(billingSettings?.phone||"")}"></div><div><label>Email</label><input id="bsEmail" value="${billEsc(billingSettings?.email||"")}"></div><div><label>GSTIN (leave blank until active)</label><input id="bsGstin" value="${billEsc(billingSettings?.gstin||"")}"></div><div><label>State</label><input id="bsState" value="${billEsc(billingSettings?.state||"")}"></div><div><label>Invoice prefix</label><input id="bsPrefix" value="${billEsc(billingSettings?.invoice_prefix||"VES")}"></div><div><label>UPI ID</label><input id="bsUpi" value="${billEsc(billingSettings?.upi_id||"")}"></div><div><label>UPI payee name</label><input id="bsPayee" value="${billEsc(billingSettings?.upi_payee_name||"")}"></div></div><label>Business address</label><textarea id="bsAddress">${billEsc(billingSettings?.business_address||"")}</textarea><button class="bill-action bill-primary" id="bsSave">Save settings</button></div>`;
-if($("billStart"))$("billStart").onclick=()=>{billingTab="new invoice";renderBilling();};if($("bcSave"))$("bcSave").onclick=saveBillingCustomer;if($("biAdd"))$("biAdd").onclick=()=>{const d=document.createElement("div");d.className="bill-grid bill-item";d.innerHTML='<div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>';$('biItems').append(d);};if($("biCustomer"))$("biCustomer").onchange=e=>{const x=billingCustomers.find(z=>z.id===e.target.value);if(x){$("biName").value=x.name;$("biPhone").value=x.phone||"";}};if($("biSave"))$("biSave").onclick=saveBillingInvoice;if($("bsSave"))$("bsSave").onclick=saveBillingSettings;c.querySelectorAll("[data-print]").forEach(b=>b.onclick=()=>printBillingInvoice(b.dataset.print));c.querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>recordBillingPayment(b.dataset.pay));}
+if($("billStart"))$("billStart").onclick=()=>{billingTab="new invoice";renderBilling();};if($("bcSave"))$("bcSave").onclick=saveBillingCustomer;if($("biAdd"))$("biAdd").onclick=()=>{const d=document.createElement("div");d.className="bill-grid bill-item";d.innerHTML='<div><label>Item / service *</label><input class="itName"></div><div><label>Qty</label><input class="itQty" type="number" min="0.001" step="0.001" value="1"></div><div><label>Unit price (₹)</label><input class="itPrice" type="number" min="0" step="0.01" value="0"></div><div><label>GST %</label><select class="itGst"><option>0</option><option>5</option><option>12</option><option>18</option><option>28</option></select></div>';$("biItems").append(d);};if($("biCustomer"))$("biCustomer").onchange=e=>{const x=billingCustomers.find(z=>z.id===e.target.value);if(x){$("biName").value=x.name;$("biPhone").value=x.phone||"";}};if($("biSave"))$("biSave").onclick=saveBillingInvoice;if($("bsSave"))$("bsSave").onclick=saveBillingSettings;c.querySelectorAll("[data-print]").forEach(b=>b.onclick=()=>printBillingInvoice(b.dataset.print));c.querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>recordBillingPayment(b.dataset.pay));}
 async function saveBillingCustomer(){const name=$("bcName").value.trim();if(!name)return alert("Enter customer name.");const row={company_id:companyId,name,phone:$("bcPhone").value.trim(),email:$("bcEmail").value.trim(),gstin:$("bcGstin").value.trim(),state:$("bcState").value.trim(),address:$("bcAddress").value.trim(),created_by:user.id};const {error}=await supabaseClient.from("billing_customers").insert(row);if(error)return alert(error.message);await loadBillingData();renderBilling();}
 async function saveBillingSettings(){const row={company_id:companyId,business_name:$("bsName").value.trim()||"VESMORA",phone:$("bsPhone").value.trim(),email:$("bsEmail").value.trim(),gstin:$("bsGstin").value.trim()||null,state:$("bsState").value.trim(),invoice_prefix:$("bsPrefix").value.trim()||"VES",upi_id:$("bsUpi").value.trim(),upi_payee_name:$("bsPayee").value.trim(),business_address:$("bsAddress").value.trim()};const q=billingSettings?supabaseClient.from("billing_settings").update(row).eq("company_id",companyId):supabaseClient.from("billing_settings").insert(row);const {error}=await q;if(error)return alert(error.message);await loadBillingData();alert("Settings saved.");}
 async function saveBillingInvoice(){const msg=$("biMsg"),type=$("biType").value,name=$("biName").value.trim();if(!name){msg.textContent="Enter customer name.";return;}if(type==="gst"&&!billingSettings?.gstin){msg.textContent="Add your active GSTIN in Settings before issuing a GST invoice.";return;}if(type==="gst"){msg.textContent="Confirm your GST registration is effective and tax details are correct before issuing.";if(!confirm("Is your GST registration effective and are the GST details correct?"))return;}const items=[...document.querySelectorAll(".bill-item")].map(e=>({name:e.querySelector(".itName").value.trim(),qty:Number(e.querySelector(".itQty").value||0),price:Number(e.querySelector(".itPrice").value||0),rate:type==="gst"?Number(e.querySelector(".itGst").value||0):0}));if(!items.length||items.some(x=>!x.name||x.qty<=0||x.price<0)){msg.textContent="Enter valid item names, quantities and prices.";return;}const subtotal=items.reduce((a,x)=>a+x.qty*x.price,0);const customer=billingCustomers.find(x=>x.id===$("biCustomer").value);const sameState=customer?customer.state===billingSettings?.state:true;let cgst=0,sgst=0,igst=0;const itemRows=items.map(x=>{const taxable=x.qty*x.price,tax=taxable*x.rate/100,c=type==="gst"&&sameState?tax/2:0,g=type==="gst"&&sameState?tax/2:0,i=type==="gst"&&!sameState?tax:0;cgst+=c;sgst+=g;igst+=i;return {...x,taxable,c,g,i,total:taxable+tax};});const next=billingInvoices.length+1,prefix=billingSettings?.invoice_prefix||"VES",invoiceNumber=`${prefix}-${new Date().getFullYear()}-${String(next).padStart(4,"0")}`;const invoice={company_id:companyId,customer_id:customer?.id||null,invoice_number:invoiceNumber,invoice_type:type,invoice_date:$("biDate").value,due_date:$("biDue").value||null,customer_name:name,customer_phone:$("biPhone").value.trim(),customer_address:customer?.address||null,customer_gstin:customer?.gstin||null,place_of_supply:customer?.state||null,subtotal,discount_total:0,taxable_total:subtotal,cgst_total:cgst,sgst_total:sgst,igst_total:igst,grand_total:subtotal+cgst+sgst+igst,notes:$("biNotes").value.trim(),status:"issued",created_by:user.id};const {data,error}=await supabaseClient.from("billing_invoices").insert(invoice).select().single();if(error){msg.textContent=error.message;return;}const rows=itemRows.map(x=>({company_id:companyId,invoice_id:data.id,product_name:x.name,quantity:x.qty,unit:"unit",unit_price:x.price,discount_amount:0,taxable_amount:x.taxable,gst_rate:x.rate,cgst_amount:x.c,sgst_amount:x.g,igst_amount:x.i,total_amount:x.total}));const ins=await supabaseClient.from("billing_invoice_items").insert(rows);if(ins.error){msg.textContent="Invoice saved, but item saving failed: "+ins.error.message;return;}await loadBillingData();billingTab="invoices";renderBilling();alert("Invoice created: "+invoiceNumber);}
