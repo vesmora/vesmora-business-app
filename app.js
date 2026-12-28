@@ -132,18 +132,21 @@ function moduleButton([id, name, ico]) {
   b.innerHTML = `<span>${ico}</span><b>${name}</b>`;
 
   b.onclick = () => {
-    selected = id;
-    renderModules();
-   if (id === "billing") {
-  showBilling();
-} else if (id === "goats") {
-  hideBilling();
-  showGoatFarm();
-} else {
-  hideBilling();
-  loadRecords();
-}
-  };
+  selected = id;
+  renderModules();
+  hideGoatFarm();
+
+  if (id === "billing") {
+    hideBilling();
+    showBilling();
+  } else if (id === "goats") {
+    hideBilling();
+    showGoatFarm();
+  } else {
+    hideBilling();
+    loadRecords();
+  }
+};
 
   return b;
 }
@@ -695,3 +698,309 @@ async function saveBillingInvoice(){
 }
 async function recordBillingPayment(id){const amount=prompt("Payment amount (₹):");if(amount===null)return;const n=Number(amount);if(!Number.isFinite(n)||n<=0)return alert("Enter a valid amount.");const method=(prompt("Payment method: cash, upi, bank, other","upi")||"upi").toLowerCase();if(!["cash","upi","bank","other"].includes(method))return alert("Invalid payment method.");const {error}=await supabaseClient.from("billing_payments").insert({company_id:companyId,invoice_id:id,amount:n,payment_method:method,received_by:user.id});if(error)return alert(error.message);alert("Payment recorded.");}
 async function printBillingInvoice(id){const inv=billingInvoices.find(x=>x.id===id);if(!inv)return;const [it,pay]=await Promise.all([supabaseClient.from("billing_invoice_items").select("*").eq("invoice_id",id).eq("company_id",companyId),supabaseClient.from("billing_payments").select("amount").eq("invoice_id",id).eq("company_id",companyId)]);if(it.error||pay.error)return alert((it.error||pay.error).message);const paid=(pay.data||[]).reduce((a,x)=>a+Number(x.amount),0);const w=window.open("","_blank");if(!w)return alert("Allow pop-ups to print the invoice.");w.document.write(`<html><head><title>${billEsc(inv.invoice_number)}</title><style>body{font:14px Arial;margin:35px;color:#222}table{width:100%;border-collapse:collapse}td,th{border:1px solid #bbb;padding:8px;text-align:left}.right{text-align:right}</style></head><body><h1>${billEsc(billingSettings?.business_name||"VESMORA")}</h1><p>${billEsc(billingSettings?.business_address||"")}<br>${billEsc(billingSettings?.phone||"")} ${billEsc(billingSettings?.email||"")}<br>${inv.invoice_type==="gst"?"GSTIN: "+billEsc(billingSettings?.gstin||""):"NON-GST BILL"}</p><hr><h2>Invoice ${billEsc(inv.invoice_number)}</h2><p>Date: ${billEsc(inv.invoice_date)}<br>Bill to: ${billEsc(inv.customer_name)}<br>${billEsc(inv.customer_address||"")}</p><table><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Tax %</th><th>Total</th></tr>${(it.data||[]).map(x=>`<tr><td>${billEsc(x.product_name)}</td><td>${x.quantity}</td><td>${money(x.unit_price)}</td><td>${x.gst_rate}</td><td>${money(x.total_amount)}</td></tr>`).join("")}</table><h3 class="right">Total: ${money(inv.grand_total)}</h3><p>Paid: ${money(paid)}<br>Balance: ${money(Number(inv.grand_total)-paid)}</p><p>${billEsc(inv.notes||"")}</p><button onclick="window.print()">Print / Save as PDF</button></body></html>`);w.document.close();}
+// ==========================================
+// 21. GOAT FARMING MODULE
+// ==========================================
+
+let goatAnimals = [];
+let goatTab = "overview";
+
+function goatStyles() {
+  if ($("goatStyles")) return;
+
+  const s = document.createElement("style");
+  s.id = "goatStyles";
+  s.textContent = `
+    #goatPanel { margin-top:18px; color:#183c30; }
+    #goatPanel .goat-tabs {
+      display:flex; gap:8px; flex-wrap:wrap; margin:15px 0;
+    }
+    #goatPanel button {
+      padding:10px 14px; border:1px solid #cbd5ce;
+      border-radius:9px; cursor:pointer;
+    }
+    #goatPanel .goat-tabs button {
+      background:#f6f5ef; color:#183c30;
+    }
+    #goatPanel .goat-tabs button.active,
+    #goatPanel .goat-primary {
+      background:#245b45; color:white;
+    }
+    #goatPanel .goat-card {
+      background:white; border:1px solid #dce4dc;
+      border-radius:12px; padding:15px; margin:10px 0;
+    }
+    #goatPanel .goat-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+      gap:10px;
+    }
+    #goatPanel label {
+      display:block; margin:9px 0 4px; font-size:13px;
+    }
+    #goatPanel input,#goatPanel select,#goatPanel textarea {
+      width:100%; box-sizing:border-box; padding:10px;
+      border:1px solid #cbd5ce; border-radius:8px;
+      background:white; color:#183c30;
+    }
+    #goatPanel .goat-muted { color:#66756c; }
+  `;
+  document.head.append(s);
+}
+
+function goatHost() {
+  let p = $("goatPanel");
+
+  if (!p) {
+    p = document.createElement("section");
+    p.id = "goatPanel";
+    p.className = "hidden";
+    $("workspace").append(p);
+  }
+
+  return p;
+}
+
+function hideGoatFarm() {
+  const p = $("goatPanel");
+  if (p) p.classList.add("hidden");
+}
+async function showGoatFarm() {
+  if (!companyId) {
+    alert("Business workspace is not configured.");
+    return;
+  }
+
+  goatStyles();
+
+  const p = goatHost();
+  p.classList.remove("hidden");
+
+  ["recordForm", "records", "addRecord", "refresh"]
+    .forEach(id => {
+      const e = $(id);
+      if (e) e.classList.add("hidden");
+    });
+
+  await loadGoatData();
+}
+
+async function loadGoatData() {
+  const { data, error } = await supabaseClient
+    .from("goat_animals")
+    .select("*")
+    .eq("company_id", companyId)
+    .order("animal_tag");
+
+  if (error) {
+    goatHost().textContent = "Goat data error: " + error.message;
+    return;
+  }
+
+  goatAnimals = data || [];
+  renderGoatFarm();
+}
+
+function renderGoatFarm() {
+  const p = goatHost();
+
+  const does = goatAnimals.filter(x =>
+    x.animal_type === "doe" && x.status === "active"
+  ).length;
+
+  const bucks = goatAnimals.filter(x =>
+    x.animal_type === "buck" && x.status === "active"
+  ).length;
+
+  const kids = goatAnimals.filter(x =>
+    x.animal_type === "kid" && x.status === "active"
+  ).length;
+
+  p.innerHTML = `
+    <h2>🐐 Goat Farm Management</h2>
+    <p class="goat-muted">
+      Manage your herd, breeding, health, feeding and farm records.
+    </p>
+
+    <div class="goat-tabs">
+      ${["overview","animals","breeding","health","feed","reports"]
+        .map(t => `
+          <button class="${goatTab === t ? "active" : ""}"
+            data-goattab="${t}">
+            ${t.charAt(0).toUpperCase() + t.slice(1)}
+          </button>
+        `).join("")}
+    </div>
+
+    <div id="goatContent"></div>
+  `;
+
+  p.querySelectorAll("[data-goattab]").forEach(b => {
+    b.onclick = () => {
+      goatTab = b.dataset.goattab;
+      renderGoatFarm();
+    };
+  });
+
+  const c = $("goatContent");
+
+  if (goatTab === "overview") {
+    c.innerHTML = `
+      <div class="goat-grid">
+        <div class="goat-card">
+          <small>Female goats</small><h2>${does}</h2>
+        </div>
+        <div class="goat-card">
+          <small>Male goats</small><h2>${bucks}</h2>
+        </div>
+        <div class="goat-card">
+          <small>Kids</small><h2>${kids}</h2>
+        </div>
+        <div class="goat-card">
+          <small>Total herd</small><h2>${goatAnimals.filter(x => x.status === "active").length}</h2>
+        </div>
+      </div>
+
+      <div class="goat-card">
+        <h3>Initial farm plan</h3>
+        <p>10 female goats + 1 breeding buck</p>
+        <p class="goat-muted">
+          This is your planned starting capacity, not actual registered animals.
+        </p>
+        <button class="goat-primary" id="goatOpenAnimals">
+          Register animals
+        </button>
+      </div>
+    `;
+
+    $("goatOpenAnimals").onclick = () => {
+      goatTab = "animals";
+      renderGoatFarm();
+    };
+  }
+
+  else if (goatTab === "animals") {
+    c.innerHTML = `
+      <div class="goat-card">
+        <h3>Register a new animal</h3>
+
+        <div class="goat-grid">
+          <div>
+            <label>Animal ID / Tag *</label>
+            <input id="gaTag" placeholder="e.g. GOAT-001">
+          </div>
+          <div>
+            <label>Animal type *</label>
+            <select id="gaType">
+              <option value="doe">Female goat</option>
+              <option value="buck">Male breeding goat</option>
+              <option value="kid">Kid</option>
+            </select>
+          </div>
+          <div>
+            <label>Breed</label>
+            <input id="gaBreed" placeholder="Breed name">
+          </div>
+          <div>
+            <label>Date of birth</label>
+            <input id="gaDob" type="date">
+          </div>
+          <div>
+            <label>Purchase date</label>
+            <input id="gaPurchaseDate" type="date">
+          </div>
+          <div>
+            <label>Purchase price (₹)</label>
+            <input id="gaPrice" type="number" min="0">
+          </div>
+          <div>
+            <label>Weight (kg)</label>
+            <input id="gaWeight" type="number" min="0" step="0.1">
+          </div>
+        </div>
+
+        <label>Notes</label>
+        <textarea id="gaNotes"></textarea>
+
+        <p>
+          <button class="goat-primary" id="gaSave">
+            Save animal
+          </button>
+        </p>
+        <p id="gaMessage" class="goat-muted"></p>
+      </div>
+
+      <div class="goat-card">
+        <h3>Animal register (${goatAnimals.length})</h3>
+        <div id="goatAnimalList"></div>
+      </div>
+    `;
+
+    $("gaSave").onclick = saveGoatAnimal;
+
+    $("goatAnimalList").innerHTML =
+      goatAnimals.map(a => `
+        <div class="goat-card">
+          <b>${goatEscape(a.animal_tag)}</b>
+          <p>${goatEscape(a.animal_type)} · ${goatEscape(a.breed || "Breed not entered")}</p>
+          <p class="goat-muted">
+            Weight: ${a.weight_kg ?? "—"} kg ·
+            Status: ${goatEscape(a.status)}
+          </p>
+        </div>
+      `).join("") || "<p>No animals registered yet.</p>";
+  }
+
+  else {
+    c.innerHTML = `
+      <div class="goat-card">
+        <h3>${goatTab.charAt(0).toUpperCase() + goatTab.slice(1)}</h3>
+        <p class="goat-muted">
+          This section will be connected to its dedicated records next.
+        </p>
+      </div>
+    `;
+  }
+}
+
+function goatEscape(v) {
+  return String(v ?? "").replace(/[&<>"']/g, x => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",
+    '"':"&quot;","'":"&#39;"
+  }[x]));
+}
+
+async function saveGoatAnimal() {
+  const tag = $("gaTag").value.trim();
+
+  if (!tag) {
+    $("gaMessage").textContent = "Enter an animal ID.";
+    return;
+  }
+
+  const row = {
+    company_id: companyId,
+    animal_tag: tag,
+    animal_type: $("gaType").value,
+    breed: $("gaBreed").value.trim() || null,
+    date_of_birth: $("gaDob").value || null,
+    purchase_date: $("gaPurchaseDate").value || null,
+    purchase_price: Number($("gaPrice").value || 0),
+    weight_kg: $("gaWeight").value
+      ? Number($("gaWeight").value) : null,
+    notes: $("gaNotes").value.trim() || null,
+    created_by: user.id
+  };
+
+  const { error } = await supabaseClient
+    .from("goat_animals")
+    .insert(row);
+
+  if (error) {
+    $("gaMessage").textContent = error.message;
+    return;
+  }
+
+  goatTab = "animals";
+  await loadGoatData();
+}
