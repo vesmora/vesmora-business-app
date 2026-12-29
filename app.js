@@ -226,6 +226,67 @@ async function loadRecords(){if(!companyId)return;const {data,error}=await supab
 function getRecordTitle(p){return p.name||p.batch_name||p.product_name||p.item_name||p.crop_name||p.customer||p.supplier||p.buyer||p.description||"Untitled record";}
 function renderCustomModule(){const p=moduleHost(),name=MODULES.find(m=>m[0]===selected)?.[1]||selected,fields=MODULE_FIELDS[selected]||[];const total=records.reduce((a,r)=>a+Number(r.payload?.amount??r.payload?.order_value??r.payload?.sales_amount??r.payload?.cost??0),0);p.innerHTML=`<h2>${esc(name)}</h2><p class="vm-muted">Manage ${esc(name.toLowerCase())} records for your VESMORA workspace.</p><div class="vm-grid"><div class="vm-card"><small>Total records</small><div class="vm-stat">${records.length}</div></div><div class="vm-card"><small>Recorded value (₹)</small><div class="vm-stat">${money(total)}</div></div><div class="vm-card"><small>Latest entry</small><div class="vm-stat" style="font-size:16px">${esc(records[0]?.record_date||"—")}</div></div></div><div class="vm-row"><h3>Records</h3><button class="primary" id="vmAdd">+ Add ${esc(name.replace(/s$/,""))} record</button></div><div id="vmForm" class="vm-card hidden"></div><div class="vm-card"><div class="vm-row"><b>Saved records (${records.length})</b><input id="vmSearch" placeholder="Search records" style="max-width:240px"></div><div id="vmList"></div></div>`;$("vmAdd").onclick=()=>showCustomForm();$("vmSearch").oninput=renderCustomList;renderCustomList();}
 function showCustomForm(){const box=$("vmForm"),fields=MODULE_FIELDS[selected]||[];box.classList.remove("hidden");box.innerHTML=`<h3>Add ${esc(MODULES.find(m=>m[0]===selected)?.[1]||"record")} record</h3><label>Record date *</label><input id="vmDate" type="date" value="${today()}"><div class="vm-grid">${fields.map(f=>{const [key,label,type,required,options]=f;let control;if(type==="textarea")control=`<textarea id="vm_${key}"></textarea>`;else if(type==="select")control=`<select id="vm_${key}"><option value="">Select</option>${(options||[]).map(o=>`<option>${esc(o)}</option>`).join("")}</select>`;else control=`<input id="vm_${key}" type="${type}" ${type==="number"?'step="any"':''}>`;return `<div><label>${esc(label)}${required?" *":""}</label>${control}</div>`;}).join("")}</div><p id="vmMessage" class="vm-muted"></p><div class="vm-tabs"><button class="primary" id="vmSave">Save record</button><button id="vmCancel">Cancel</button></div>`;$("vmSave").onclick=saveCustomRecord;$("vmCancel").onclick=()=>box.classList.add("hidden");}
+// OFFLINE RECORD STORAGE
+const VESMORA_DB_NAME = "vesmora_offline_db";
+const VESMORA_STORE = "pending_records";
+
+function openVesmoraDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(VESMORA_DB_NAME, 1);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+
+      if (!db.objectStoreNames.contains(VESMORA_STORE)) {
+        db.createObjectStore(VESMORA_STORE, {
+          keyPath: "id"
+        });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveOfflineRecord(record) {
+  const db = await openVesmoraDB();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(VESMORA_STORE, "readwrite");
+
+    transaction.objectStore(VESMORA_STORE).put(record);
+
+    transaction.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+
+    transaction.onerror = () => {
+      db.close();
+      reject(transaction.error);
+    };
+  });
+}
+
+async function getOfflineRecords() {
+  const db = await openVesmoraDB();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(VESMORA_STORE, "readonly");
+    const request = transaction.objectStore(VESMORA_STORE).getAll();
+
+    request.onsuccess = () => {
+      db.close();
+      resolve(request.result || []);
+    };
+
+    request.onerror = () => {
+      db.close();
+      reject(request.error);
+    };
+  });
+}
 async function saveCustomRecord(){const fields=MODULE_FIELDS[selected]||[],payload={};for(const f of fields){const [key,label,type,required]=f,el=$("vm_"+key);let value=el?el.value.trim():"";if(required&&!value){$("vmMessage").textContent=`Please enter ${label.toLowerCase()}.`;return;}if(type==="number")value=value===""?null:Number(value);payload[key]=value===""?null:value;}payload.name=getRecordTitle(payload);const date=$("vmDate").value||today();const {error}=await supabaseClient.from("business_records").insert({company_id:companyId,module:selected,record_date:date,payload,created_by:user.id});if(error){$("vmMessage").textContent=error.message;return;}await loadRecords();renderCustomModule();}
 function renderCustomList(){const list=$("vmList");if(!list)return;const query=($("vmSearch")?.value||"").toLowerCase();const rows=records.filter(r=>JSON.stringify(r.payload||{}).toLowerCase().includes(query));if(!rows.length){list.innerHTML='<p class="vm-muted">No matching records yet. Add your first record above.</p>';return;}list.innerHTML=`<div class="vm-scroll"><table class="vm-table"><thead><tr><th>Date</th><th>Record</th><th>Details</th><th>Value</th><th></th></tr></thead><tbody>${rows.map(r=>{const p=r.payload||{},details=Object.entries(p).filter(([k,v])=>v!==null&&v!==""&&!['name','notes','amount','order_value','sales_amount','cost'].includes(k)).slice(0,3).map(([k,v])=>`${k.replace(/_/g," ")}: ${v}`).join(" · ");const value=p.amount??p.order_value??p.sales_amount??p.cost;return `<tr><td>${esc(r.record_date||"—")}</td><td><b>${esc(getRecordTitle(p))}</b>${p.notes?`<br><small>${esc(p.notes)}</small>`:""}</td><td>${esc(details||"—")}</td><td>${value===null||value===undefined?"—":money(value)}</td><td><button data-del="${esc(r.id)}">Delete</button></td></tr>`;}).join("")}</tbody></table></div>`;list.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteRecord(b.dataset.del));}
 async function deleteRecord(id){if(!user||!isAllowedEmail(user.email)){alert("Access denied.");return;}if(!confirm("Delete this record?"))return;const {error}=await supabaseClient.from("business_records").delete().eq("id",id).eq("company_id",companyId);if(error)alert(error.message);else{await loadRecords();if(selected==="reports")await renderReports();else renderCustomModule();}}
