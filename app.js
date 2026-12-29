@@ -485,6 +485,11 @@ async function syncOfflineRecords() {
 }
 
 window.addEventListener("online", syncOfflineRecords);
+window.addEventListener("focus", syncOfflineRecords);
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncOfflineRecords();
+});
 async function saveCustomRecord() {
   const fields = MODULE_FIELDS[selected] || [];
   const payload = {};
