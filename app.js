@@ -287,7 +287,63 @@ async function getOfflineRecords() {
     };
   });
 }
-async function saveCustomRecord(){const fields=MODULE_FIELDS[selected]||[],payload={};for(const f of fields){const [key,label,type,required]=f,el=$("vm_"+key);let value=el?el.value.trim():"";if(required&&!value){$("vmMessage").textContent=`Please enter ${label.toLowerCase()}.`;return;}if(type==="number")value=value===""?null:Number(value);payload[key]=value===""?null:value;}payload.name=getRecordTitle(payload);const date=$("vmDate").value||today();const {error}=await supabaseClient.from("business_records").insert({company_id:companyId,module:selected,record_date:date,payload,created_by:user.id});if(error){$("vmMessage").textContent=error.message;return;}await loadRecords();renderCustomModule();}
+async function saveCustomRecord() {
+  const fields = MODULE_FIELDS[selected] || [];
+  const payload = {};
+
+  for (const f of fields) {
+    const [key, label, type, required] = f;
+    const el = $("vm_" + key);
+    let value = el ? el.value.trim() : "";
+
+    if (required && !value) {
+      $("vmMessage").textContent =
+        `Please enter ${label.toLowerCase()}.`;
+      return;
+    }
+
+    if (type === "number") {
+      value = value === "" ? null : Number(value);
+    }
+
+    payload[key] = value === "" ? null : value;
+  }
+
+  payload.name = getRecordTitle(payload);
+
+  const record = {
+    id: crypto.randomUUID(),
+    company_id: companyId,
+    module: selected,
+    record_date: $("vmDate").value || today(),
+    payload,
+    created_by: user.id
+  };
+
+  if (!navigator.onLine) {
+    try {
+      await saveOfflineRecord(record);
+      $("vmMessage").textContent =
+        "Saved on this device. It will sync when internet returns.";
+    } catch (error) {
+      $("vmMessage").textContent =
+        "Could not save offline: " + error.message;
+    }
+    return;
+  }
+
+  const { error } = await supabaseClient
+    .from("business_records")
+    .insert(record);
+
+  if (error) {
+    $("vmMessage").textContent = error.message;
+    return;
+  }
+
+  await loadRecords();
+  renderCustomModule();
+}
 function renderCustomList(){const list=$("vmList");if(!list)return;const query=($("vmSearch")?.value||"").toLowerCase();const rows=records.filter(r=>JSON.stringify(r.payload||{}).toLowerCase().includes(query));if(!rows.length){list.innerHTML='<p class="vm-muted">No matching records yet. Add your first record above.</p>';return;}list.innerHTML=`<div class="vm-scroll"><table class="vm-table"><thead><tr><th>Date</th><th>Record</th><th>Details</th><th>Value</th><th></th></tr></thead><tbody>${rows.map(r=>{const p=r.payload||{},details=Object.entries(p).filter(([k,v])=>v!==null&&v!==""&&!['name','notes','amount','order_value','sales_amount','cost'].includes(k)).slice(0,3).map(([k,v])=>`${k.replace(/_/g," ")}: ${v}`).join(" · ");const value=p.amount??p.order_value??p.sales_amount??p.cost;return `<tr><td>${esc(r.record_date||"—")}</td><td><b>${esc(getRecordTitle(p))}</b>${p.notes?`<br><small>${esc(p.notes)}</small>`:""}</td><td>${esc(details||"—")}</td><td>${value===null||value===undefined?"—":money(value)}</td><td><button data-del="${esc(r.id)}">Delete</button></td></tr>`;}).join("")}</tbody></table></div>`;list.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteRecord(b.dataset.del));}
 async function deleteRecord(id){if(!user||!isAllowedEmail(user.email)){alert("Access denied.");return;}if(!confirm("Delete this record?"))return;const {error}=await supabaseClient.from("business_records").delete().eq("id",id).eq("company_id",companyId);if(error)alert(error.message);else{await loadRecords();if(selected==="reports")await renderReports();else renderCustomModule();}}
 async function fetchAllBusinessRecords(){const {data,error}=await supabaseClient.from("business_records").select("module,record_date,payload").eq("company_id",companyId).order("record_date",{ascending:false}).limit(2000);if(error)throw error;return data||[];}
