@@ -220,9 +220,174 @@ function appStyles(){if($("vesmoraModuleStyles"))return;const s=document.createE
 
 async function openModule(id){ selected=id; renderModules(); hideGoatFarm(); hideBilling(); hideModulePanel(); if(id==="goats"){showLegacy();await showGoatFarm();return;} if(id==="billing"){showLegacy();await showBilling();return;} hideLegacy(); appStyles(); const p=moduleHost();p.classList.remove("hidden"); if(!companyId){p.innerHTML='<p class="vm-muted">Business workspace is not configured.</p>';return;} if(id==="dashboard"){await renderDashboard();return;} if(id==="reports"){await renderReports();return;} await loadRecords(); renderCustomModule(); }
 
-async function authState(session){const incoming=session?.user||null;if(incoming&&!isAllowedEmail(incoming.email)){user=null;companyId=null;records=[];$("auth").classList.remove("hidden");$("workspace").classList.add("hidden");$("logout").classList.add("hidden");setAuthMessage("Access denied. This account is not authorized.");await supabaseClient.auth.signOut();return;}user=incoming;$("auth").classList.toggle("hidden",!!user);$("workspace").classList.toggle("hidden",!user);$("logout").classList.toggle("hidden",!user);if(user){$("userEmail").textContent=user.email||"";await loadCompany();}else{companyId=null;records=[];}}
-async function loadCompany(){const {data,error}=await supabaseClient.from("company_members").select("company_id,role,companies(name)").eq("user_id",user.id).limit(1).maybeSingle();if(error){console.error(error);if($("records"))$("records").textContent=error.message;return;}if(!data){companyId=null;if($("companyTitle"))$("companyTitle").textContent="No business workspace";if($("records"))$("records").innerHTML='<p class="muted">Your account is not yet linked to a business workspace.</p>';return;}companyId=data.company_id;if($("companyTitle"))$("companyTitle").textContent=data.companies?.name||"VESMORA";await openModule(selected);}
-async function loadRecords(){if(!companyId)return;const {data,error}=await supabaseClient.from("business_records").select("*").eq("company_id",companyId).eq("module",selected).order("record_date",{ascending:false}).limit(300);if(error){moduleHost().innerHTML=`<p class="vm-muted">Could not load records: ${esc(error.message)}</p>`;return;}records=data||[];}
+async function authState(session) {
+  const incoming = session?.user || null;
+
+  if (incoming && !isAllowedEmail(incoming.email)) {
+    user = null;
+    companyId = null;
+    records = [];
+
+    $("auth").classList.remove("hidden");
+    $("workspace").classList.add("hidden");
+    $("logout").classList.add("hidden");
+
+    setAuthMessage("Access denied. This account is not authorized.");
+
+    await supabaseClient.auth.signOut();
+    return;
+  }
+
+  user = incoming;
+
+  $("auth").classList.toggle("hidden", !!user);
+  $("workspace").classList.toggle("hidden", !user);
+  $("logout").classList.toggle("hidden", !user);
+
+  if (user) {
+    $("userEmail").textContent = user.email || "";
+
+    await loadCompany();
+
+    syncOfflineRecords();
+  } else {
+    companyId = null;
+    records = [];
+  }
+}
+async function loadCompany() {
+  const cacheKey = "vesmora_company_" + user.id;
+
+  const { data, error } = await supabaseClient
+    .from("company_members")
+    .select("company_id,role,companies(name)")
+    .eq("user_id", user.id)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Company loading:", error);
+
+    const cachedCompany = localStorage.getItem(cacheKey);
+
+    if (cachedCompany) {
+      try {
+        const saved = JSON.parse(cachedCompany);
+
+        companyId = saved.company_id;
+
+        if ($("companyTitle")) {
+          $("companyTitle").textContent =
+            saved.company_name || "VESMORA (Offline)";
+        }
+
+        await openModule(selected);
+        return;
+      } catch (e) {
+        console.error("Offline company cache error:", e);
+      }
+    }
+
+    if ($("records")) {
+      $("records").textContent =
+        "Cannot load workspace. Connect to the internet first.";
+    }
+
+    return;
+  }
+
+  if (!data) {
+    localStorage.removeItem(cacheKey);
+    companyId = null;
+
+    if ($("companyTitle")) {
+      $("companyTitle").textContent = "No business workspace";
+    }
+
+    if ($("records")) {
+      $("records").innerHTML =
+        '<p class="muted">Your account is not yet linked to a business workspace.</p>';
+    }
+
+    return;
+  }
+
+  companyId = data.company_id;
+
+  const companyName = data.companies?.name || "VESMORA";
+
+  localStorage.setItem(
+    cacheKey,
+    JSON.stringify({
+      company_id: companyId,
+      company_name: companyName
+    })
+  );
+
+  if ($("companyTitle")) {
+    $("companyTitle").textContent = companyName;
+  }
+
+  await openModule(selected);
+}
+async function loadRecords() {
+  if (!companyId) return;
+
+  let serverRecords = [];
+  let pendingRecords = [];
+
+  // Get records waiting for offline sync
+  try {
+    const offlineRecords = await getOfflineRecords();
+
+    pendingRecords = offlineRecords.filter(record =>
+      record.company_id === companyId &&
+      record.module === selected &&
+      record.created_by === user.id
+    );
+  } catch (error) {
+    console.error("Offline records loading:", error);
+  }
+
+  // Get records from Supabase
+  const { data, error } = await supabaseClient
+    .from("business_records")
+    .select("*")
+    .eq("company_id", companyId)
+    .eq("module", selected)
+    .order("record_date", { ascending: false })
+    .limit(300);
+
+  if (error) {
+    console.warn("Supabase records unavailable:", error);
+
+    if (pendingRecords.length === 0) {
+      moduleHost().innerHTML =
+        `<p class="vm-muted">Could not load records: ${esc(error.message)}</p>`;
+      records = [];
+      return;
+    }
+  } else {
+    serverRecords = data || [];
+  }
+
+  // Combine online and offline records without duplicate IDs
+  const combined = new Map();
+
+  serverRecords.forEach(record => {
+    combined.set(record.id, record);
+  });
+
+  pendingRecords.forEach(record => {
+    combined.set(record.id, record);
+  });
+
+  records = Array.from(combined.values()).sort((a, b) =>
+    String(b.record_date || "").localeCompare(
+      String(a.record_date || "")
+    )
+  );
+}
 function getRecordTitle(p){return p.name||p.batch_name||p.product_name||p.item_name||p.crop_name||p.customer||p.supplier||p.buyer||p.description||"Untitled record";}
 function renderCustomModule(){const p=moduleHost(),name=MODULES.find(m=>m[0]===selected)?.[1]||selected,fields=MODULE_FIELDS[selected]||[];const total=records.reduce((a,r)=>a+Number(r.payload?.amount??r.payload?.order_value??r.payload?.sales_amount??r.payload?.cost??0),0);p.innerHTML=`<h2>${esc(name)}</h2><p class="vm-muted">Manage ${esc(name.toLowerCase())} records for your VESMORA workspace.</p><div class="vm-grid"><div class="vm-card"><small>Total records</small><div class="vm-stat">${records.length}</div></div><div class="vm-card"><small>Recorded value (₹)</small><div class="vm-stat">${money(total)}</div></div><div class="vm-card"><small>Latest entry</small><div class="vm-stat" style="font-size:16px">${esc(records[0]?.record_date||"—")}</div></div></div><div class="vm-row"><h3>Records</h3><button class="primary" id="vmAdd">+ Add ${esc(name.replace(/s$/,""))} record</button></div><div id="vmForm" class="vm-card hidden"></div><div class="vm-card"><div class="vm-row"><b>Saved records (${records.length})</b><input id="vmSearch" placeholder="Search records" style="max-width:240px"></div><div id="vmList"></div></div>`;$("vmAdd").onclick=()=>showCustomForm();$("vmSearch").oninput=renderCustomList;renderCustomList();}
 function showCustomForm(){const box=$("vmForm"),fields=MODULE_FIELDS[selected]||[];box.classList.remove("hidden");box.innerHTML=`<h3>Add ${esc(MODULES.find(m=>m[0]===selected)?.[1]||"record")} record</h3><label>Record date *</label><input id="vmDate" type="date" value="${today()}"><div class="vm-grid">${fields.map(f=>{const [key,label,type,required,options]=f;let control;if(type==="textarea")control=`<textarea id="vm_${key}"></textarea>`;else if(type==="select")control=`<select id="vm_${key}"><option value="">Select</option>${(options||[]).map(o=>`<option>${esc(o)}</option>`).join("")}</select>`;else control=`<input id="vm_${key}" type="${type}" ${type==="number"?'step="any"':''}>`;return `<div><label>${esc(label)}${required?" *":""}</label>${control}</div>`;}).join("")}</div><p id="vmMessage" class="vm-muted"></p><div class="vm-tabs"><button class="primary" id="vmSave">Save record</button><button id="vmCancel">Cancel</button></div>`;$("vmSave").onclick=saveCustomRecord;$("vmCancel").onclick=()=>box.classList.add("hidden");}
@@ -269,24 +434,57 @@ async function saveOfflineRecord(record) {
   });
 }
 
-async function getOfflineRecords() {
-  const db = await openVesmoraDB();
+async function syncOfflineRecords() {
+  if (!navigator.onLine || !user || !companyId || vesmoraSyncRunning) {
+    return;
+  }
 
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(VESMORA_STORE, "readonly");
-    const request = transaction.objectStore(VESMORA_STORE).getAll();
+  vesmoraSyncRunning = true;
 
-    request.onsuccess = () => {
-      db.close();
-      resolve(request.result || []);
-    };
+  try {
+    const pending = await getOfflineRecords();
 
-    request.onerror = () => {
-      db.close();
-      reject(request.error);
-    };
-  });
+    for (const record of pending) {
+      if (
+        record.company_id !== companyId ||
+        record.created_by !== user.id
+      ) {
+        continue;
+      }
+
+      const { error } = await supabaseClient
+        .from("business_records")
+        .upsert(record, {
+          onConflict: "id",
+          ignoreDuplicates: true
+        });
+
+      if (!error) {
+        await deleteOfflineRecord(record.id);
+      } else {
+        console.error("Record sync failed:", error);
+      }
+    }
+
+    if (
+      selected !== "dashboard" &&
+      selected !== "reports" &&
+      selected !== "billing" &&
+      selected !== "goats"
+    ) {
+      await loadRecords();
+      renderCustomModule();
+    }
+
+  } catch (error) {
+    console.error("VESMORA offline sync:", error);
+
+  } finally {
+    vesmoraSyncRunning = false;
+  }
 }
+
+window.addEventListener("online", syncOfflineRecords);
 async function saveCustomRecord() {
   const fields = MODULE_FIELDS[selected] || [];
   const payload = {};
@@ -320,23 +518,45 @@ async function saveCustomRecord() {
     created_by: user.id
   };
 
+  // Save locally when offline
   if (!navigator.onLine) {
     try {
       await saveOfflineRecord(record);
-      $("vmMessage").textContent =
-        "Saved on this device. It will sync when internet returns.";
+      await loadRecords();
+      renderCustomModule();
+
+      $("vmMessage")?.textContent;
+      return;
     } catch (error) {
-      $("vmMessage").textContent =
-        "Could not save offline: " + error.message;
+      alert("Offline save failed: " + error.message);
+      return;
     }
-    return;
   }
 
+  // Try saving to Supabase
   const { error } = await supabaseClient
     .from("business_records")
     .insert(record);
 
   if (error) {
+    // Keep failed network saves locally
+    const networkError =
+      !navigator.onLine ||
+      error.message?.toLowerCase().includes("fetch") ||
+      error.message?.toLowerCase().includes("network");
+
+    if (networkError) {
+      try {
+        await saveOfflineRecord(record);
+        await loadRecords();
+        renderCustomModule();
+        return;
+      } catch (offlineError) {
+        alert("Could not save record: " + offlineError.message);
+        return;
+      }
+    }
+
     $("vmMessage").textContent = error.message;
     return;
   }
